@@ -3,7 +3,7 @@ import { Icon } from "../components/icons";
 import { useToast } from "../components/Toasts";
 import { Button, FieldRow, PageHeader, Panel, SkeletonRows, Toggle } from "../components/ui";
 import { api } from "../lib/api";
-import { bytes, parseRate, speed } from "../lib/format";
+import { bytes, parseRate, speed, targetKind } from "../lib/format";
 import type { BackupItem, ServerInfo, SettingsView, TargetOptions } from "../lib/types";
 
 const APPS = [
@@ -214,12 +214,12 @@ function Connection({
 function Defaults({ settings, save }: { settings: SettingsView; save: Save }) {
   const uid = useId();
   const [language, setLanguage] = useState(settings.default_language.value);
-  const [opts, setOpts] = useState<Partial<Record<"radarr" | "sonarr", TargetOptions | null>>>({});
+  const [opts, setOpts] = useState<Partial<Record<"radarr" | "sonarr" | "lidarr", TargetOptions | null>>>({});
   const roots = settings.default_root_folders?.value ?? {};
   const profiles = settings.default_quality_profiles?.value ?? {};
 
   useEffect(() => {
-    for (const app of ["radarr", "sonarr"] as const) {
+    for (const app of ["radarr", "sonarr", "lidarr"] as const) {
       api
         .targetOptions(app)
         .then((o) => setOpts((x) => ({ ...x, [app]: o })))
@@ -295,9 +295,9 @@ function Defaults({ settings, save }: { settings: SettingsView; save: Save }) {
           label="Clean up after import"
         />
       </FieldRow>
-      {(["radarr", "sonarr"] as const).map((app) => {
+      {(["radarr", "sonarr", "lidarr"] as const).map((app) => {
         const o = opts[app];
-        const name = app === "radarr" ? "Radarr" : "Sonarr";
+        const name = targetKind(app).label;
         return (
           <FieldRow
             key={app}

@@ -20,9 +20,9 @@ test("Settings: test the *arr connections, edit downloads and passwords, see env
   await expect(page.getByTestId("test-result-radarr")).toContainText("Connected, version 6.");
   await page.getByTestId("connection-sonarr").getByRole("button", { name: "Test" }).click();
   await expect(page.getByTestId("test-result-sonarr")).toContainText("Connected, version 4.");
-  // Lidarr isn't in the stack.
   await page.getByTestId("connection-lidarr").getByRole("button", { name: "Test" }).click();
-  await expect(page.getByTestId("test-result-lidarr")).toHaveAttribute("data-ok", "false");
+  await expect(page.getByTestId("test-result-lidarr")).toHaveAttribute("data-ok", "true");
+  await expect(page.getByTestId("test-result-lidarr")).toContainText("Connected, version 3.");
 
   // Defaults list the real apps' root folders.
   await expect(page.getByLabel("Radarr root folder")).toContainText("/data/movies");

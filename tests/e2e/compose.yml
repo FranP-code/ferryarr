@@ -1,7 +1,7 @@
 # CI e2e stack. ferryarr runs exactly like in an *arr compose stack (non-root, group_add, bind mounts),
 # next to a fake file host (plain HTTP plus emulated MediaFire and Google Drive endpoints) and the real
-# Radarr and Sonarr (pinned linuxserver images). All three share the same `/data` bind mount, at the same
-# path, so an import is a rename. API keys come from run.sh (generated per run, never committed).
+# Radarr, Sonarr and Lidarr (pinned linuxserver images). All of them share the same `/data` bind mount, at
+# the same path, so an import is a rename. API keys come from run.sh (generated per run, never committed).
 name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}
 
 services:
@@ -25,6 +25,8 @@ services:
       - FERRYARR_RADARR_API_KEY=${E2E_RADARR_API_KEY:-}
       - FERRYARR_SONARR_URL=http://sonarr:8989
       - FERRYARR_SONARR_API_KEY=${E2E_SONARR_API_KEY:-}
+      - FERRYARR_LIDARR_URL=http://lidarr:8686
+      - FERRYARR_LIDARR_API_KEY=${E2E_LIDARR_API_KEY:-}
     ports: ["${E2E_BIND:-127.0.0.1}:${FERRYARR_E2E_PORT:-28484}:8484"]
     volumes:
       - ${E2E_STATE_DIR:-./.state}/config:/config
@@ -35,6 +37,8 @@ services:
       radarr:
         condition: service_healthy
       sonarr:
+        condition: service_healthy
+      lidarr:
         condition: service_healthy
     restart: "no"
 
@@ -76,6 +80,27 @@ services:
       - ${E2E_STATE_DIR:-./.state}/data:/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8989/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  lidarr:
+    image: ${LIDARR_IMAGE:-lscr.io/linuxserver/lidarr:3.1.6.5079-ls52}
+    container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-lidarr
+    environment:
+      - PUID=1000
+      - PGID=10000
+      - UMASK=002
+      - TZ=Etc/UTC
+      - LIDARR__AUTH__APIKEY=${E2E_LIDARR_API_KEY:-}
+      - LIDARR__AUTH__METHOD=External
+      - LIDARR__LOG__ANALYTICSENABLED=False
+    ports: ["${E2E_BIND:-127.0.0.1}:${LIDARR_E2E_PORT:-28686}:8686"]
+    volumes:
+      - ${E2E_STATE_DIR:-./.state}/lidarr:/config
+      - ${E2E_STATE_DIR:-./.state}/data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8686/ping"]
       interval: 3s
       timeout: 3s
       retries: 60

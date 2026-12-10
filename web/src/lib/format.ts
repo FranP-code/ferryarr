@@ -55,3 +55,10 @@ export function parseRate(text: string): number | null {
   const mult: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9 };
   return Math.round(Number(m[1]) * (mult[(m[2] ?? "mb").toLowerCase()] ?? 1e6));
 }
+
+/** Icon, kind and app name for a target app. */
+export function targetKind(app: string): { icon: "film" | "tv" | "music"; kind: string; label: string } {
+  if (app === "radarr") return { icon: "film", kind: "Movie", label: "Radarr" };
+  if (app === "lidarr") return { icon: "music", kind: "Album", label: "Lidarr" };
+  return { icon: "tv", kind: "Series", label: "Sonarr" };
+}
