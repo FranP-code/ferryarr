@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Fake yt-dlp for tests: writes deterministic bytes to -o and prints progress-template lines.
+
+Behaviour comes from the URL: ``.../size/<n>`` writes n bytes; ``.../fail/<message>`` prints
+``ERROR: <message>`` and exits 1; ``.../hang`` sleeps (for cancellation tests). The argv is appended to the
+file named by FAKE_YTDLP_LOG when it is set.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from urllib.parse import unquote
+
+args = sys.argv[1:]
+if os.environ.get("FAKE_YTDLP_LOG"):
+    with Path(os.environ["FAKE_YTDLP_LOG"]).open("a") as fh:
+        fh.write(json.dumps(args) + "\n")
+url = args[-1]
+out = args[args.index("-o") + 1]
+if "/fail/" in url:
+    sys.stderr.write("WARNING: something odd\n")
+    sys.stderr.write("ERROR: " + unquote(url.split("/fail/", 1)[1]) + "\n")
+    sys.exit(1)
+if url.endswith("/hang"):
+    with Path(out).open("wb") as fh:
+        fh.write(b"x")
+    print("FERRYARR 1", flush=True)
+    time.sleep(60)
+    sys.exit(0)
+size = int(url.rsplit("/size/", 1)[1])
+step = max(1, size // 4)
+done = 0
+print("FERRYARR NA", flush=True)
+with Path(out).open("wb") as fh:
+    while done < size:
+        n = min(step, size - done)
+        fh.write(bytes((done + i) % 251 for i in range(n)))
+        done += n
+        print(f"FERRYARR {done}", flush=True)
+print(f"FERRYARR {done}", flush=True)

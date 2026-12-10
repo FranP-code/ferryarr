@@ -1,5 +1,5 @@
 # CI e2e stack. ferryarr runs exactly like in an *arr compose stack (non-root, group_add, bind mounts),
-# next to a fake file host. M3 adds the real Radarr/Sonarr services here, sharing the `data` mount.
+# next to a fake file host (plain HTTP plus emulated MediaFire and Google Drive endpoints). M3 adds the real Radarr/Sonarr services here, sharing the `data` mount.
 name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}
 
 services:
@@ -17,6 +17,8 @@ services:
       - FERRYARR_RETRY_BASE_SECONDS=1
       - FERRYARR_MAX_PER_HOST=3          # all three files mid-flight when the container is killed
       - FERRYARR_LOG_LEVEL=info
+      # Host plugin APIs pointed at the fake host's emulated MediaFire and Google Drive.
+      - 'FERRYARR_HOST_BASE_URLS={"mediafire": "http://fakehost:8080/mediafire", "gdrive": "http://fakehost:8080/gdrive"}'
     ports: ["${E2E_BIND:-127.0.0.1}:${FERRYARR_E2E_PORT:-28484}:8484"]
     volumes:
       - ${E2E_STATE_DIR:-./.state}/config:/config
@@ -30,8 +32,11 @@ services:
     image: ${PYTHON_IMAGE:-python:3.13-slim-trixie}
     container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-fakehost
     command: ["python", "/srv/server.py", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      - FAKEHOST_ASSETS=/assets
     volumes:
       - ${E2E_FAKEHOST_DIR:-../fakehost}:/srv:ro
+      - ${E2E_ASSETS_DIR:-../fixtures/archives}:/assets:ro
     ports: ["${E2E_BIND:-127.0.0.1}:${FAKEHOST_E2E_PORT:-28080}:8080"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]

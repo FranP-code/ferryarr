@@ -1,0 +1,14 @@
+{
+ "response": {
+  "action": "folder/get_info",
+  "folder_info": {
+   "folderkey": "h2tkt00f7s2sh",
+   "name": "MediaFire iOS Update Press Photos",
+   "privacy": "public",
+   "file_count": "1",
+   "folder_count": "4"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

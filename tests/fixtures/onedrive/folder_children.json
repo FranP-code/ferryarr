@@ -1,0 +1,63 @@
+{
+ "@odata.context": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_api/v2.0/$metadata#items",
+ "value": [
+  {
+   "@content.downloadUrl": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_layouts/15/download.aspx?UniqueId=5c55df8c-592d-2066-8028-d60500000000&Translate=false&tempauth=REDACTED&ApiVersion=2.0",
+   "@content.downloadUrlNoAuth": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_layouts/15/download.aspx?UniqueId=5c55df8c-592d-2066-8028-d60500000000&Translate=false&ApiVersion=2.0",
+   "createdDateTime": "2024-02-27T08:51:47Z",
+   "id": "2866592D5C55DF8C!1494",
+   "lastModifiedDateTime": "2024-02-27T08:51:47Z",
+   "name": "cvpr2024_image.pth.tar",
+   "parentReference": {
+    "driveType": "personal",
+    "driveId": "2866592D5C55DF8C",
+    "id": "2866592D5C55DF8C!1492",
+    "name": "CVPR2024",
+    "path": "/drives/2866592D5C55DF8C/root:/DCVC_Models/CVPR2024",
+    "siteId": "1ced33f4-a5d1-4041-bbc5-5d6a68fb0aae"
+   },
+   "webUrl": "https://onedrive.live.com?cid=2866592D5C55DF8C&id=2866592D5C55DF8C!1494",
+   "file": {
+    "fileExtension": ".tar",
+    "hashes": {
+     "quickXorHash": "xUJ/BaYqseDG8VJYBCyaCdcUf84=",
+     "sha1Hash": "CE68230AE2AF0E7FCC25BCB761FED4C3549385CE",
+     "sha256Hash": "CFCFA7A0083405A4CF91AC2143EB08D222A74EA2228686D6294EBC60903987EA"
+    },
+    "irmEffectivelyEnabled": false,
+    "irmEnabled": false,
+    "mimeType": "application/x-tar"
+   },
+   "size": 106504940
+  },
+  {
+   "@content.downloadUrl": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_layouts/15/download.aspx?UniqueId=5c55df8c-592d-2066-8028-d50500000000&Translate=false&tempauth=REDACTED&ApiVersion=2.0",
+   "@content.downloadUrlNoAuth": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_layouts/15/download.aspx?UniqueId=5c55df8c-592d-2066-8028-d50500000000&Translate=false&ApiVersion=2.0",
+   "createdDateTime": "2024-02-27T08:51:44Z",
+   "id": "2866592D5C55DF8C!1493",
+   "lastModifiedDateTime": "2024-02-27T08:51:44Z",
+   "name": "cvpr2024_video.pth.tar",
+   "parentReference": {
+    "driveType": "personal",
+    "driveId": "2866592D5C55DF8C",
+    "id": "2866592D5C55DF8C!1492",
+    "name": "CVPR2024",
+    "path": "/drives/2866592D5C55DF8C/root:/DCVC_Models/CVPR2024",
+    "siteId": "1ced33f4-a5d1-4041-bbc5-5d6a68fb0aae"
+   },
+   "webUrl": "https://onedrive.live.com?cid=2866592D5C55DF8C&id=2866592D5C55DF8C!1493",
+   "file": {
+    "fileExtension": ".tar",
+    "hashes": {
+     "quickXorHash": "Em/xTtP7BJCDEwLPc1jWoXWqbFE=",
+     "sha1Hash": "14AE8548BE32E86E9D247F554EB16D8A577A2958",
+     "sha256Hash": "CFE881CE1DB33837A853494D8A72613297DD7E21539557DE4BAB992B47A2DD31"
+    },
+    "irmEffectivelyEnabled": false,
+    "irmEnabled": false,
+    "mimeType": "application/x-tar"
+   },
+   "size": 73599905
+  }
+ ]
+}

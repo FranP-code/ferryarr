@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Fake megatools / megadl for tests. Standard library only.
+
+Usage like the real one: ``megatools dl [options] --path DIR LINK`` (or ``megadl [options] --path DIR LINK``).
+Behaviour comes from the environment:
+
+- ``FAKE_MEGA_STATE``  directory for the run counter and the recorded argv (required)
+- ``FAKE_MEGA_PLAN``   comma-separated outcome per run, the last one repeats: ``ok``, ``quota``, ``enoent``,
+                       ``badkey``, ``busy``, ``partial`` (writes half the file to .megatmp then fails)
+- ``FAKE_MEGA_NAME``   file name (default ``file.bin``), ``FAKE_MEGA_SIZE`` size in bytes (default 100000)
+
+Messages and progress lines copy megatools 1.11.5 (no-break space before units, CR between updates).
+"""
+
+import hashlib
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+NBSP = " "
+
+
+def data(name: str, size: int) -> bytes:
+    out = bytearray()
+    i = 0
+    while len(out) < size:
+        out += hashlib.sha256(f"{name}:{i}".encode()).digest()
+        i += 1
+    return bytes(out[:size])
+
+
+def human(n: int) -> str:
+    for unit, div in (("MiB", 1024**2), ("KiB", 1024)):
+        if n >= div:
+            return f"{n / div:.1f}{NBSP}{unit}"
+    return f"{n} bytes"
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if argv and argv[0] == "dl":
+        argv = argv[1:]
+    if "--version" in argv:
+        print("megatools 1.11.5 - command line tools for Mega.nz")
+        return 0
+    state = Path(os.environ["FAKE_MEGA_STATE"])
+    state.mkdir(parents=True, exist_ok=True)
+    counter = state / "runs"
+    run = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(run + 1))
+    with (state / "argv.jsonl").open("a") as fh:
+        fh.write(json.dumps(sys.argv[1:]) + "\n")
+
+    path = Path(argv[argv.index("--path") + 1]) if "--path" in argv else Path.cwd()
+    link = argv[-1]
+    plan = os.environ.get("FAKE_MEGA_PLAN", "ok").split(",")
+    outcome = plan[min(run, len(plan) - 1)]
+    name = os.environ.get("FAKE_MEGA_NAME", "file.bin")
+    size = int(os.environ.get("FAKE_MEGA_SIZE", "100000"))
+
+    if outcome == "quota":
+        print(f"ERROR: Download failed for '{link}': Server returned 509 (over quota)", file=sys.stderr)
+        return 1
+    if outcome == "enoent":
+        print(
+            f"ERROR: Download failed for '{link}': API call 'g' failed: Server returned error ENOENT",
+            file=sys.stderr,
+        )
+        return 1
+    if outcome == "busy":
+        print(
+            f"ERROR: Download failed for '{link}': API call 'g' failed: Server returned error "
+            "ETOOMANYCONNECTIONS",
+            file=sys.stderr,
+        )
+        return 1
+    if outcome == "badkey":
+        print(f"WARNING: Skipping invalid Mega download link: {link}", file=sys.stderr)
+        return 0
+
+    body = data(name, size)
+    tmp = path / ".megatmp.fake0001"
+    start = tmp.stat().st_size if tmp.exists() else 0
+    stop = size // 2 if outcome == "partial" else size
+    # Like megatools 1.11.5, a resumed download counts from the resume point: "0 bytes of <remaining>".
+    remaining = size - start
+    sys.stdout.write(f"{name}: 0.00% - 0 bytes of {human(remaining)}\x1b[0K\r")
+    with tmp.open("ab") as fh:
+        pos = start
+        step = max(1, size // 5)
+        while pos < stop:
+            nxt = min(stop, pos + step)
+            fh.write(body[pos:nxt])
+            fh.flush()
+            pos = nxt
+            done = pos - start
+            sys.stdout.write(
+                f"{name}: {done * 100 / remaining:.2f}% - {human(done)} ({done} bytes) of {human(remaining)} "
+                f"({human(step)}/s)\x1b[0K\r"
+            )
+            sys.stdout.flush()
+            time.sleep(float(os.environ.get("FAKE_MEGA_DELAY", "0")))
+    if outcome == "partial":
+        print(f"\nERROR: Download failed for '{link}': Connection reset by peer", file=sys.stderr)
+        return 1
+    tmp.replace(path / name)
+    sys.stdout.write(f"\r\x1b[0KDownloaded {name}\r\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

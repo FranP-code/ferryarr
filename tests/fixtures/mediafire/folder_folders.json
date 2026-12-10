@@ -1,0 +1,44 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "folders",
+   "chunk_number": "1",
+   "folderkey": "h2tkt00f7s2sh",
+   "folders": [
+    {
+     "folderkey": "7esdeemmd7u7y",
+     "name": "iPad Screenshots",
+     "privacy": "public",
+     "file_count": "2",
+     "folder_count": "0"
+    },
+    {
+     "folderkey": "0w487sxd11ws8",
+     "name": "iPhone Screenshots",
+     "privacy": "public",
+     "file_count": "3",
+     "folder_count": "0"
+    },
+    {
+     "folderkey": "hm236xz1zuyt8",
+     "name": "Logos",
+     "privacy": "public",
+     "file_count": "4",
+     "folder_count": "0"
+    },
+    {
+     "folderkey": "8a5gfqbkafk0d",
+     "name": "MediaFire Press Images",
+     "privacy": "public",
+     "file_count": "3",
+     "folder_count": "0"
+    }
+   ],
+   "more_chunks": "no"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

@@ -79,4 +79,22 @@ describe("queue reducer", () => {
     });
     expect(s.packages).toEqual([]);
   });
+
+  it("keeps the latest extraction progress per package", () => {
+    let s = reducer(base, { type: "package", pkg: pkg({ post_state: "extracting" }) });
+    s = reducer(s, {
+      type: "extract",
+      e: { package_id: 1, archive: "a.part1.rar", index: 0, total: 2, percent: 10 },
+    });
+    s = reducer(s, {
+      type: "extract",
+      e: { package_id: 1, archive: "a.part1.rar", index: 0, total: 2, percent: 42 },
+    });
+    s = reducer(s, {
+      type: "extract",
+      e: { package_id: 2, archive: "b.7z", index: 0, total: 1, percent: 5 },
+    });
+    expect(s.extract?.[1]?.percent).toBe(42);
+    expect(s.extract?.[2]?.archive).toBe("b.7z");
+  });
 });

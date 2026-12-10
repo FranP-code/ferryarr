@@ -13,6 +13,8 @@ from ferryarr.db.models import Setting
 
 # Internal runtime state, also kept in the settings table.
 QUEUE_PAUSED_KEY = "_queue_paused"
+# Per-host config: {plugin: {"enabled": bool, "concurrency": int | None, "credentials": {field: value}}}.
+HOSTS_KEY = "_hosts"
 
 
 class SettingsStore:
@@ -30,6 +32,7 @@ class SettingsStore:
                 if row.key not in self.locked:
                     values[row.key] = row.value
         self._values = values
+        self._hosts: dict[str, Any] = dict(self.get_state(HOSTS_KEY, {}) or {})
 
     def get(self, key: str) -> Any:
         return self._values[key]
@@ -70,6 +73,74 @@ class SettingsStore:
                     row.value = v
         self.reload()
         return clean
+
+    # --- per-host config ----------------------------------------------------------------------------
+    def host_config(self, plugin: str) -> dict[str, Any]:
+        """``{"enabled", "concurrency", "credentials"}`` for ``plugin``. Credentials are secrets: never return
+        them from the API (see ``host_public``)."""
+        cfg = dict(self._hosts.get(plugin) or {})
+        cfg.setdefault("enabled", True)
+        cfg.setdefault("concurrency", None)
+        cfg.setdefault("credentials", {})
+        return cfg
+
+    def host_credentials(self, plugin: str) -> dict[str, str]:
+        return dict(self.host_config(plugin)["credentials"])
+
+    def host_public(self, plugin: str) -> dict[str, Any]:
+        cfg = self.host_config(plugin)
+        creds: dict[str, str] = cfg["credentials"]
+        return {
+            "enabled": bool(cfg["enabled"]),
+            "concurrency": cfg["concurrency"],
+            "has_credentials": any(bool(v) for v in creds.values()),
+            "credential_fields_set": sorted(k for k, v in creds.items() if v),
+        }
+
+    def update_host(self, plugin: str, patch: dict[str, Any], credential_fields: tuple[str, ...]) -> None:
+        """Apply ``{"enabled"?, "concurrency"?, "credentials"?}``.
+
+        ``credentials: null`` clears them; a field set to "" or null clears that field.
+        """
+        cfg = self.host_config(plugin)
+        unknown = set(patch) - {"enabled", "concurrency", "credentials"}
+        if unknown:
+            raise ValueError(f"unknown host settings: {', '.join(sorted(unknown))}")
+        if "enabled" in patch:
+            if not isinstance(patch["enabled"], bool):
+                raise ValueError("enabled must be a boolean")
+            cfg["enabled"] = patch["enabled"]
+        if "concurrency" in patch:
+            c = patch["concurrency"]
+            if c is not None and (not isinstance(c, int) or isinstance(c, bool) or not 1 <= c <= 50):
+                raise ValueError("concurrency must be null or an integer from 1 to 50")
+            cfg["concurrency"] = c
+        if "credentials" in patch:
+            creds = patch["credentials"]
+            if creds is None:
+                cfg["credentials"] = {}
+            else:
+                if not isinstance(creds, dict):
+                    raise ValueError("credentials must be an object")
+                bad = set(creds) - set(credential_fields)
+                if bad:
+                    allowed = ", ".join(credential_fields) or "none"
+                    raise ValueError(
+                        f"unknown credential fields: {', '.join(sorted(bad))} (allowed: {allowed})"
+                    )
+                merged = dict(cfg["credentials"])
+                for k, v in creds.items():
+                    if v in (None, ""):
+                        merged.pop(k, None)
+                    elif not isinstance(v, str):
+                        raise ValueError(f"credential {k} must be a string")
+                    else:
+                        merged[k] = v
+                cfg["credentials"] = merged
+        hosts = dict(self._hosts)
+        hosts[plugin] = cfg
+        self.set_state(HOSTS_KEY, hosts)
+        self._hosts = hosts
 
     # --- internal state -----------------------------------------------------------------------------
     def get_state(self, key: str, default: Any = None) -> Any:

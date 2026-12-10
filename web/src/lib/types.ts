@@ -40,6 +40,42 @@ export interface LinkView {
   error: string | null;
 }
 
+export type PostState =
+  | "none"
+  | "pending"
+  | "extracting"
+  | "extracted"
+  | "wrong_password"
+  | "corrupt"
+  | "failed"
+  | "skipped";
+
+export interface ArchiveResult {
+  name: string;
+  state: string;
+  detail: string;
+  file_count: number;
+  password_used: boolean;
+  nested: ArchiveResult[];
+}
+
+export interface PostDetail {
+  total?: number;
+  archives?: ArchiveResult[] | string[];
+  extracted?: number;
+  reason?: string;
+  error?: string;
+}
+
+/** SSE `extract` event: progress of one archive set. */
+export interface ExtractEvent {
+  package_id: number;
+  archive: string;
+  index: number;
+  total: number;
+  percent: number;
+}
+
 export interface PackageView {
   id: number;
   name: string;
@@ -55,6 +91,9 @@ export interface PackageView {
   counts: Partial<Record<FileState, number>>;
   links: LinkView[];
   files: FileView[];
+  post_state?: PostState;
+  post_detail?: PostDetail;
+  options?: Record<string, unknown>;
   created_at: string;
   finished_at: string | null;
 }
@@ -86,13 +125,27 @@ export interface ResolvedFile {
   online: boolean;
   error: string | null;
   supports_range: boolean;
+  hash?: string | null;
 }
+
+export type ErrorKind =
+  | "offline"
+  | "quota"
+  | "unavailable"
+  | "captcha"
+  | "auth"
+  | "unsupported"
+  | "blocked"
+  | "error";
 
 export interface ResolvedLink {
   url: string;
   plugin: string | null;
+  host_label?: string | null;
+  folder?: boolean;
   online: boolean;
   error: string | null;
+  error_kind?: ErrorKind | null;
   files: ResolvedFile[];
 }
 
@@ -100,6 +153,28 @@ export interface ResolveResponse {
   urls: string[];
   links: ResolvedLink[];
   total_size: number;
+  counts?: { links: number; files: number; online: number; offline: number; failed_links: number };
+}
+
+export interface HostView {
+  name: string;
+  label: string;
+  domains: string[];
+  capabilities: {
+    folders: boolean;
+    resume: boolean;
+    needs_account: boolean;
+    account: boolean;
+    captcha: boolean;
+  };
+  credential_fields: string[];
+  default_concurrency: number | null;
+  stats: { success: number; failure: number; last_error: string | null; last_at: string | null };
+  enabled: boolean;
+  concurrency: number | null;
+  has_credentials: boolean;
+  credential_fields_set: string[];
+  effective_concurrency: number;
 }
 
 export interface SystemInfo {

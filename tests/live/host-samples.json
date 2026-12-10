@@ -1,0 +1,146 @@
+[
+ {
+  "host": "gdrive",
+  "kind": "file",
+  "url": "https://drive.google.com/uc?id=0B9P1L--7Wd2vU3VUVlFnbTgtS2c",
+  "expected_name": "spam.txt",
+  "expected_size_bytes": 5,
+  "notes": "gdown's own test file; works with gdown and raw usercontent URL."
+ },
+ {
+  "host": "gdrive",
+  "kind": "file",
+  "url": "https://drive.google.com/uc?id=1l_5RK28JRL19wpT22B-DY9We3TVXnnQQ",
+  "expected_name": "fcn8s_from_caffe.npz",
+  "expected_size_bytes": 498881336,
+  "notes": "Large (>100 MB) file that triggers the virus-scan interstitial without confirm=t. From a residential IP it flaps: 'Quota exceeded' HTML (HTTP 200, ~2 KB) vs real 206 ranges. Good negative/quota test, unreliable positive test."
+ },
+ {
+  "host": "gdrive",
+  "kind": "folder",
+  "url": "https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl",
+  "expected_name": "gdown test folder",
+  "expected_size_bytes": null,
+  "notes": "332 entries via gdown --json / download_folder(skip_download=True); tiny text files; nested (deep_folder/folder_1/...). Downloaded 80 files (32 KB) in one test run."
+ },
+ {
+  "host": "mega",
+  "kind": "file",
+  "url": "https://mega.nz/file/2wAmAbBA#g1HRR40jT7FiKqeol5_-cLNrF4uIbNiAa9Jp5jKs2WM",
+  "expected_name": "MDCAT 2017 Reconduct.pdf",
+  "expected_size_bytes": 1458626,
+  "notes": "found in a third-party GitHub repo; verified with megadl 2026-12-10. Third-party links can vanish."
+ },
+ {
+  "host": "mega",
+  "kind": "file",
+  "url": "https://mega.nz/file/34RERBAa#a6hVGOBehv8QCcQ3wINKzxdZKJMEWYbUFjUYh5vsBzU",
+  "expected_name": "ECAT Past Paper 2012.pdf",
+  "expected_size_bytes": 432436,
+  "notes": "tiny second file; progress format sample captured"
+ },
+ {
+  "host": "mega",
+  "kind": "folder",
+  "url": "https://mega.nz/folder/D1wjTIbB#vLzTnfKrN4IXpA7KO_dbpg",
+  "expected_name": "(folder of 5 PDFs)",
+  "expected_size_bytes": 17158008,
+  "notes": "files: MDCAT 2017.pdf 2470010, MDCAT 2017 Reconduct.pdf 1458626, MDCAT 2018.pdf 1536975, MDCAT Unit Wise (2011-16).pdf 2895354, Paper MDCaT 2019 .pdf 8798043 (sum 17158008)."
+ },
+ {
+  "host": "mega",
+  "kind": "file",
+  "url": "https://mega.nz/file/ZZZZZZZZ#g1HRR40jT7FiKqeol5_-cLNrF4uIbNiAa9Jp5jKs2WM",
+  "expected_name": null,
+  "expected_size_bytes": null,
+  "notes": "NEGATIVE test: nonexistent handle -> 'API call g failed: Server returned error ENOENT', rc=1"
+ },
+ {
+  "host": "pixeldrain",
+  "kind": "file",
+  "url": "https://pixeldrain.com/u/4m3c84ht",
+  "expected_name": "Xray-Linux.7z",
+  "expected_size_bytes": 30478890,
+  "notes": "sha256 fea0f56e901cddc54e900b866077896623028d95f07068d1b70aa08b40d09250; also a 7z archive for extraction tests"
+ },
+ {
+  "host": "pixeldrain",
+  "kind": "file",
+  "url": "https://pixeldrain.com/u/QfmACJAG",
+  "expected_name": "pixelization_checkpoints.7z",
+  "expected_size_bytes": 682958831,
+  "notes": "large; range-only. sha256 75896b53...8e1f"
+ },
+ {
+  "host": "dropbox",
+  "kind": "file",
+  "url": "https://www.dropbox.com/scl/fi/2rtchqnpmzy90uwa9wwny/DrivAerNetPlusPlus_Cd_8k_Updated.csv?rlkey=vjnjurtxfuqr40zqgupnks8sn&st=6dx1mfct&dl=1",
+  "expected_name": "DrivAerNetPlusPlus_Cd_8k_Updated.csv",
+  "expected_size_bytes": 273749,
+  "notes": "use plain curl/httpx UA (a browser UA gets the HTML viewer page). Content-Disposition says filename=unspecified: take the name from the URL path."
+ },
+ {
+  "host": "dropbox",
+  "kind": "file",
+  "url": "https://www.dropbox.com/scl/fi/bkzbwgobxayoaeqohgvrp/Figaro-1k.zip?rlkey=qahueoko45prpzmsadzmus5ga&dl=1",
+  "expected_name": "Figaro-1k.zip",
+  "expected_size_bytes": 65696958,
+  "notes": "zip, range works"
+ },
+ {
+  "host": "onedrive",
+  "kind": "file",
+  "url": "https://1drv.ms/u/s!Ahwjm8lejJYNp79irrjHGEmylB4F7w",
+  "expected_name": null,
+  "expected_size_bytes": null,
+  "notes": "NOT VERIFIED: found on GitHub, redirect OK but api.onedrive.com shares API returned 403 'sharing link no longer exists'. Treat as dead; no working sample found."
+ },
+ {
+  "host": "1fichier",
+  "kind": "file",
+  "url": "https://1fichier.com/?owilwri8303p58o3x72u",
+  "expected_name": null,
+  "expected_size_bytes": null,
+  "notes": "alive in 2026-12-10 (HTTP 200). Free flow: GET page, JS countdown var ct=60, POST dl_no_ssl=on&adz=1. 4 other GitHub-sourced ids were 404."
+ },
+ {
+  "host": "1fichier",
+  "kind": "file",
+  "url": "https://1fichier.com/?xdiqoe5n3c6mqgixa0ns",
+  "expected_name": null,
+  "expected_size_bytes": null,
+  "notes": "alive in 2026-12-10 (HTTP 200)"
+ },
+ {
+  "host": "gofile",
+  "kind": "folder",
+  "url": "https://gofile.io/d/b4Ds9u",
+  "expected_name": null,
+  "expected_size_bytes": null,
+  "notes": "NOT VERIFIED: API /contents/<id> returned error-notPremium for a guest token."
+ },
+ {
+  "host": "archive.org",
+  "kind": "file",
+  "url": "https://archive.org/download/SupermanTheMechanicalMonsters1941/Superman%20-%20The%20Mechanical%20Monsters%20%281941%29.mp4",
+  "expected_name": "Superman - The Mechanical Monsters (1941).mp4",
+  "expected_size_bytes": 63838741,
+  "notes": "E2E candidate (Sonarr). 302 -> mirror, 206 on Range. Sonarr series lookup 'Superman 1941' -> 'Superman (1941)' tvdbId 102621 (NBC, 8 min shorts, 17 eps). Item metadata has no license field; Fleischer Superman shorts are widely treated as US public domain."
+ },
+ {
+  "host": "archive.org",
+  "kind": "file",
+  "url": "https://archive.org/details/Popeye_forPresident",
+  "expected_name": "Popeye for President",
+  "expected_size_bytes": 26138707,
+  "notes": "yt-dlp --simulate works (ogv)"
+ },
+ {
+  "host": "blender",
+  "kind": "file",
+  "url": "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4.zip",
+  "expected_name": "BigBuckBunny_320x180.mp4.zip",
+  "expected_size_bytes": 64657225,
+  "notes": "E2E candidate (Radarr): Radarr lookup 'Big Buck Bunny' -> tmdbId 10378 (2008, imdb tt1254207), not yet in library. NOTE: it is a ZIP (bare .mp4 URLs are 404). Accept-Ranges: bytes. Also BigBuckBunny_640x360.m4v.zip 121284117."
+ }
+]

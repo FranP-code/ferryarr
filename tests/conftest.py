@@ -83,7 +83,12 @@ class EngineHarness:
         self.client = make_client(
             allow_private=settings.allow_private_urls, timeout=settings.http_timeout, user_agent="test"
         )
-        self.registry = build_registry(self.client)
+        self.registry = build_registry(
+            self.client,
+            base_urls=settings.host_base_urls,
+            credentials=self.store.host_credentials,
+            enabled=lambda name: bool(self.store.host_config(name)["enabled"]),
+        )
         self.bus = EventBus()
         self.engine = Engine(settings, self.sessions, self.registry, self.bus, self.store)
 

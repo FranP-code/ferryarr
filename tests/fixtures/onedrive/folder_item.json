@@ -1,0 +1,26 @@
+{
+ "@odata.context": "https://my.microsoftpersonalcontent.com/personal/2866592d5c55df8c/_api/v2.0/$metadata#items/$entity",
+ "createdDateTime": "2024-02-27T08:50:55Z",
+ "id": "2866592D5C55DF8C!1492",
+ "lastModifiedDateTime": "2024-02-27T08:50:55Z",
+ "name": "CVPR2024",
+ "parentReference": {
+  "driveType": "personal",
+  "driveId": "2866592D5C55DF8C",
+  "id": "2866592D5C55DF8C!1197",
+  "name": "DCVC_Models",
+  "path": "/drives/2866592D5C55DF8C/root:/DCVC_Models",
+  "siteId": "1ced33f4-a5d1-4041-bbc5-5d6a68fb0aae"
+ },
+ "webUrl": "https://onedrive.live.com?cid=2866592D5C55DF8C&id=2866592D5C55DF8C!1492",
+ "folder": {
+  "childCount": 2,
+  "folderType": "documents",
+  "folderView": {
+   "sortBy": "name",
+   "sortOrder": "ascending",
+   "viewType": "thumbnails"
+  }
+ },
+ "size": 180104845
+}

@@ -1,0 +1,9 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "message": "Unknown or invalid FolderKey",
+  "error": 112,
+  "result": "Error",
+  "current_api_version": "1.5"
+ }
+}

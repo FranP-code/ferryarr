@@ -15,6 +15,7 @@ import ssl
 from collections.abc import Iterable
 from typing import Any
 
+import certifi
 import httpcore
 import httpx
 from httpcore._backends.anyio import AnyIOBackend
@@ -101,7 +102,8 @@ class GuardedBackend(httpcore.AsyncNetworkBackend):
 class GuardedTransport(httpx.AsyncHTTPTransport):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        ctx = ssl.create_default_context()
+        # certifi's CA bundle, like a plain httpx client (the OS store can be empty, e.g. uv Python on macOS).
+        ctx = ssl.create_default_context(cafile=certifi.where())
         self._pool = httpcore.AsyncConnectionPool(ssl_context=ctx, network_backend=GuardedBackend())
 
 

@@ -1,0 +1,69 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN"
+	"http://www.w3.org/TR/html4/strict.dtd">
+<html lang="en">
+<head>
+  <title>1fichier.com: Cloud Storage</title>
+	<meta http-equiv="content-type" content="text/html;charset=utf-8">
+	<link rel="shortcut icon" href="https://img.1fichier.com/favicon.ico" />
+	<link rel="icon" type="image/x-icon" href="https://img.1fichier.com/favicon.ico" />
+	<link rel="icon" type="image/png" href="https://img.1fichier.com/favicon.png" />
+	<link rel="apple-touch-icon" href="https://img.1fichier.com/favicon.png" />
+	<link rel="image_src" href="https://img.1fichier.com/favicon.png" />
+  <link rel="stylesheet" type="text/css" href="https://img.1fichier.com/css/style.css" />
+  <link rel="stylesheet" type="text/css" href="https://img.1fichier.com/css/jquery.ui.css" />
+	<script type="text/javascript" src="https://img.1fichier.com/js/jquery.js"></script>
+</head>
+<body>
+	<script type="text/javascript">
+	<!--
+		$( function() {
+	    $.widget( "custom.iconselectmenu", $.ui.selectmenu, {
+  	    _renderItem: function( ul, item ) {
+    	    var li = $("<li>"), wrapper = $("<div>", { text: item.label });
+					if( item.element.attr("data-imagesrc") )	{ $( "<span>", { style: "background-image: url( \"" + item.element.attr("data-imagesrc") + "\")", "class": "ui-icon avatar" }).appendTo( wrapper ); }
+					else { $( "<span>", { style: "background-image:none", "class": "ui-icon avatar" }).appendTo( wrapper ); }
+	        return li.append( wrapper ).appendTo( ul );
+      	},
+				_renderButtonItem: function( item ) {
+				  var buttonItem;
+					if( item.element.attr("data-imagesrc") ) { buttonItem = $( "<span>", { style: "background-image: url( \"" + item.element.attr("data-imagesrc") + "\")", "class": "ui-selectmenu-text avatar" }) }
+					else {  buttonItem = $( "<span>", { style: "background-image:none", "class": "ui-selectmenu-text avatar" }) }
+				  this._setText( buttonItem, item.label );
+				  return buttonItem;
+				}
+    	});
+			if (document.cookie.indexOf('nopromo3=1') >= 0) { $('#promobar').hide(); $('#hspacer').css('height', '70px'); }
+			$('#promoclose').click(function (e) {
+				e.preventDefault(); e.stopPropagation();
+				$('#promobar').hide(); $('#hspacer').css('height', '70px');
+				document.cookie = 'nopromo3=1; max-age=86400; path=/';
+				return false;
+			});
+    	$(".lselector").iconselectmenu({ width:200, change: function( event, ui ) { window.location.href=this.value; }  }).iconselectmenu("menuWidget").addClass( "ui-menu-icons" );
+  	});
+	-->
+</script>
+<div id="header">
+	<a href="https://1fichier.com" title="1fichier.com"><img id="logo" src="https://img.1fichier.com/logo.png" alt="logo" width="240" height="70" /></a>
+	<div id="btn-container">
+ 		<select class="lselector">
+			<option value="/?lg=en" data-imagesrc="https://img.1fichier.com/flags/en.png" selected="selected">English</option>
+			<option value="/?lg=fr" data-imagesrc="https://img.1fichier.com/flags/fr.png">Français</option>
+    </select>
+		<a class="ui-button ui-corner-all" href="https://1fichier.com/tarifs.html" title="Prices">Prices</a>
+			<a class="ui-button ui-corner-all" href="https://1fichier.com/register.pl" title="Register">Register</a>
+			<a class="ui-button ui-corner-all" href="https://1fichier.com/login.pl" title="Login">My Account</a>
+  </div>
+  <span class="spacer" style="height:1px"></span>
+    <div class="promo-bar" id="promobar">
+      <a href="https://1fichier.com/console/abo.pl">🎄 Christmas &amp; New Year deals — 1 year of Premium for €30 · 1 year of Premium GOLD for €50 — Get the deal</a>
+      <button type="button" id="promoclose" title="Hide this notification">&times;</button>
+    </div>
+</div>
+<div class="spacer" id="hspacer" style="height:104px"></div>
+	<div class="center-container2">
+		<div class="notice alc">
+			The requested file does not exist<br/><span style="color:red;font-weight:bold">It could be deleted by its owner</span>.
+		</div>
+	</div>
+	</body></html>

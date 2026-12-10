@@ -37,7 +37,14 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install 7-Zip with the RAR codec (archive tests)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends 7zip 7zip-rar
+          (command -v 7zz || command -v 7z) && 7z i | grep -E "Rar5|^7-Zip" | head -3
       - run: ./scripts/verify.sh
+        env:
+          FERRYARR_REQUIRE_7Z: "1"  # archive tests must run, not skip
 
   secrets:
     runs-on: ubuntu-24.04

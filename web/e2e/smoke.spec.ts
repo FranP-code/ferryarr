@@ -22,6 +22,7 @@ test("add links, watch them download live, then see the system page", async ({ p
 
   const files = page.getByTestId("resolved-file");
   await expect(files).toHaveCount(2);
+  await expect(page.getByTestId("host-badge").first()).toHaveAttribute("data-plugin", "http");
   await expect(files.nth(1)).toContainText(`ui-${tag}-Dos (Latino).mkv`);
   await expect(files.nth(0)).toContainText("online");
   await page.getByLabel("Package name").fill(`UI smoke ${tag}`);
@@ -40,6 +41,8 @@ test("add links, watch them download live, then see the system page", async ({ p
   await expect(pkg).toHaveAttribute("data-status", "done", { timeout: 60_000 });
   await expect(pkg.getByTestId("package-status")).toHaveText("done");
   await expect(pkg.locator('[data-testid="file"][data-state="done"]')).toHaveCount(2);
+  // No archives in this package: extraction is skipped and no post-state line is shown.
+  await expect(pkg.getByTestId("post-state")).toHaveCount(0);
 
   await page.getByRole("link", { name: "System" }).click();
   await expect(page.getByTestId("system-commit")).not.toBeEmpty();

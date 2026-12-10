@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from ferryarr.db.models import Event, File, FileState, Package, PackageStatus
 from ferryarr.engine.core import Engine, PackageTooLarge
-from ferryarr.hosts.base import Offline
+from ferryarr.hosts.base import Offline, PluginContext
 from ferryarr.hosts.http import GenericHttpPlugin
 from tests.conftest import EngineHarness, FakeHost, make_settings, wait_for
 from tests.fakehost.server import content
@@ -100,7 +100,7 @@ async def test_size_check_on_plugin_level(fh: FakeHost, tmp_path: Path) -> None:
     from ferryarr.hosts.netguard import make_client
 
     async with make_client(allow_private=True, timeout=5, user_agent="t") as client:
-        plugin = GenericHttpPlugin(client)
+        plugin = GenericHttpPlugin(PluginContext(client))
         (rf,) = await plugin.resolve(fh.url(50_000, "x.bin", short="1"))
         assert rf.size == 50_000
         part = tmp_path / "x.bin.part"
@@ -242,7 +242,7 @@ async def test_404_410_offline_without_retry(fh: FakeHost, settings, harness_fac
 
     # A file that disappears after resolving: the download gets 404 → offline, exactly one GET.
     async with make_client(allow_private=True, timeout=5, user_agent="t") as client:
-        plugin = GenericHttpPlugin(client)
+        plugin = GenericHttpPlugin(PluginContext(client))
         with pytest.raises(Offline):
             await plugin.resolve(url)
 
@@ -303,8 +303,18 @@ async def test_per_host_override(fh: FakeHost, tmp_path, harness_factory) -> Non
     h = await harness_factory(s)
     urls = [fh.url(100_000, f"c{i}.bin", rate=400_000) for i in range(4)]
     pid = h.engine.create_package("one-at-a-time", urls)
-    await settled(h, pid)
-    assert fh.stats.max_active == 1
+    seen = 0
+
+    async def watch() -> bool:
+        nonlocal seen
+        seen = max(seen, len(h.engine._tasks))
+        return package(h, pid).status == PackageStatus.done and len(files_of(h, pid)) == 4
+
+    await wait_for(watch, timeout=30, interval=0.02, what="4 files done one at a time")
+    assert seen == 1
+    # Server side, a finished stream stays "active" until its thread cleans up, which can lag behind the
+    # client starting the next file: allow one in flight (as in the test above).
+    assert 1 <= fh.stats.max_active <= 2
 
 
 # --- pause / resume ------------------------------------------------------------------------------------

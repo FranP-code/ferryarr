@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import hashlib
 import logging
 import random
 import re
@@ -27,6 +28,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from ferryarr.archives import Extractor, SetResult, find_sets
 from ferryarr.config import Settings
 from ferryarr.db.models import (
     ACTIVE_FILE_STATES,
@@ -38,6 +40,7 @@ from ferryarr.db.models import (
     LinkState,
     Package,
     PackageStatus,
+    PostState,
     utcnow,
 )
 from ferryarr.engine.disk import check_space, free_bytes
@@ -47,6 +50,7 @@ from ferryarr.engine.settings_store import QUEUE_PAUSED_KEY, SettingsStore
 from ferryarr.hosts.base import (
     AuthRequired,
     CaptchaRequired,
+    HashMismatch,
     HostError,
     Offline,
     QuotaExceeded,
@@ -133,6 +137,8 @@ class Engine:
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._task_hosts: dict[int, str] = {}
         self._link_tasks: dict[int, asyncio.Task[None]] = {}
+        self._post_tasks: dict[int, asyncio.Task[None]] = {}
+        self._post_lock = asyncio.Lock()  # one extraction at a time: it's disk-bound
         self._stop_state: dict[int, FileState] = {}
         self._live: dict[int, LiveProgress] = {}
         self._wake = asyncio.Event()
@@ -161,7 +167,7 @@ class Engine:
             self._main.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._main
-        tasks = list(self._tasks.values()) + list(self._link_tasks.values())
+        tasks = list(self._tasks.values()) + list(self._link_tasks.values()) + list(self._post_tasks.values())
         for fid in list(self._tasks):
             self._stop_state[fid] = FileState.queued
         for t in tasks:
@@ -179,6 +185,9 @@ class Engine:
                 f.bytes_done = self._part_size(f, s)
             for link in s.scalars(select(Link).where(Link.state == LinkState.resolving)):
                 link.state = LinkState.pending
+            for pkg in s.scalars(select(Package).where(Package.post_state == PostState.extracting)):
+                # Interrupted mid-extraction: start that package's extraction over.
+                pkg.post_state = PostState.pending
             if interrupted:
                 s.add(
                     Event(kind="engine.recovered", message=f"{len(interrupted)} interrupted file(s) requeued")
@@ -207,14 +216,21 @@ class Engine:
                 await asyncio.wait_for(self._wake.wait(), SCHEDULER_TICK)
 
     def _limit_for(self, host_key: str, plugin_name: str) -> int:
+        """Concurrency for a host bucket: per-host setting (Hosts page) > ``per_host_limits`` (by bucket or
+        plugin name) > the plugin's default > ``max_per_host``."""
+        configured = self.store.host_config(plugin_name).get("concurrency")
+        if configured:
+            return int(configured)
         per_host: dict[str, int] = self.store.get("per_host_limits") or {}
         if host_key in per_host:
             return int(per_host[host_key])
         if plugin_name in per_host:
             return int(per_host[plugin_name])
         plugin = self.registry.get(plugin_name)
-        if plugin and plugin.default_concurrency:
-            return plugin.default_concurrency
+        if plugin:
+            default = plugin.default_limit(host_key)
+            if default:
+                return default
         return int(self.store.get("max_per_host"))
 
     def _schedule(self) -> None:
@@ -232,6 +248,11 @@ class Engine:
             ):
                 if link.id not in self._link_tasks:
                     self._link_tasks[link.id] = asyncio.create_task(self._resolve_link(link.id))
+
+            # Packages whose downloads are done and wait for extraction.
+            for pid in s.scalars(select(Package.id).where(Package.post_state == PostState.pending)):
+                if pid not in self._post_tasks:
+                    self._post_tasks[pid] = asyncio.create_task(self._postprocess(pid), name=f"post-{pid}")
 
             if self.queue_paused:
                 return
@@ -261,6 +282,8 @@ class Engine:
                     continue
                 if f.state == FileState.waiting and f.retry_after and f.retry_after > now:
                     continue
+                if not self.registry.is_enabled(f.plugin):
+                    continue  # host disabled in Settings: its files wait until it's enabled again
                 if running_per_host.get(f.host_key, 0) >= self._limit_for(f.host_key, f.plugin):
                     continue
                 if f.package_id not in started_packages and not self._package_fits(s, f.package_id):
@@ -343,6 +366,8 @@ class Engine:
         plugin = self.registry.find(url)
         if plugin is None:
             raise Unsupported("no host plugin matches this URL")
+        if not self.registry.is_enabled(plugin.name):
+            raise Unsupported(f"host {plugin.label or plugin.name} is disabled in Settings")
         if use_cache:
             hit = self.cached_resolved(url)
             if hit is not None:
@@ -381,6 +406,11 @@ class Engine:
                         await asyncio.sleep(1.0 * 2**attempt)
             if error is None:
                 state = LinkState.resolved
+            elif state != LinkState.pending:
+                # A link that can't be resolved counts as a failure for its host (Hosts page stats).
+                owner = plugin_name or (p.name if (p := self.registry.find(url)) else None)
+                if owner:
+                    self.registry.record(owner, False, error)
             with self.sessions.begin() as s:
                 link = s.get(Link, link_id)
                 if link is None:
@@ -427,7 +457,7 @@ class Engine:
                     rel_path=rel,
                     url=rf.url,
                     plugin=plugin_name,
-                    host_key=plugin.host_key(rf.url) if plugin else plugin_name,
+                    host_key=plugin.host_key_for(rf) if plugin else plugin_name,
                     handle=rf.handle,
                     supports_range=rf.supports_range,
                     size=rf.size,
@@ -566,6 +596,8 @@ class Engine:
                 if actual > remote.size:
                     part.unlink(missing_ok=True)
                 raise SizeMismatch(f"size mismatch: expected {remote.size} bytes, got {actual}")
+            if remote.hash_type and remote.hash_value:
+                await self._verify_hash(part, remote.hash_type, remote.hash_value)
             part.replace(final)
             self._set_done(file_id, actual)
             self.registry.record(plugin_name, True)
@@ -603,6 +635,16 @@ class Engine:
             self.registry.record(plugin_name, False, _err(exc))
             self._retry_or_fail(file_id, _err(exc))
 
+    async def _verify_hash(self, path: Path, hash_type: str, expected: str) -> None:
+        """Check the host's published hash. A mismatch deletes the .part (the next attempt starts over)."""
+        algo = hash_type.lower()
+        if algo not in ("sha256", "sha1", "md5"):
+            return
+        got = await asyncio.to_thread(file_digest, path, algo)
+        if got.lower() != expected.lower():
+            path.unlink(missing_ok=True)  # noqa: ASYNC240 - one unlink
+            raise HashMismatch(f"{algo} mismatch: the host published {expected[:12]}…, got {got[:12]}…")
+
     def _maybe_emit_progress(
         self, file_id: int, package_id: int, live: LiveProgress, force: bool = False
     ) -> None:
@@ -627,6 +669,110 @@ class Engine:
                 f = s.get(File, file_id)
                 if f is not None:
                     f.bytes_done = live.bytes_done
+
+    # ------------------------------------------------------------------------------------------------
+    # post-processing (archive extraction)
+    # ------------------------------------------------------------------------------------------------
+    def _passwords_for(self, pkg: Package) -> list[str]:
+        """Package passwords first, then the global list (duplicates removed, order kept)."""
+        opts = pkg.options or {}
+        raw = opts.get("passwords") or opts.get("archive_passwords") or []
+        if isinstance(raw, str):
+            raw = raw.splitlines()
+        out: list[str] = []
+        for pw in [*raw, *(self.store.get("archive_passwords") or [])]:
+            if isinstance(pw, str) and pw and pw not in out:
+                out.append(pw)
+        return out
+
+    def _delete_archives_for(self, pkg: Package) -> bool:
+        opt = (pkg.options or {}).get("delete_archives")
+        return bool(self.store.get("delete_archives")) if opt is None else bool(opt)
+
+    async def _postprocess(self, package_id: int) -> None:
+        try:
+            async with self._post_lock:
+                await self._postprocess_inner(package_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # keep the engine alive
+            log.exception("post-processing of package %s crashed", package_id)
+            self._set_post(package_id, PostState.failed, {"error": f"internal error: {_err(exc)}"})
+        finally:
+            self._post_tasks.pop(package_id, None)
+
+    async def _postprocess_inner(self, package_id: int) -> None:
+        with self.sessions() as s:
+            pkg = s.get(Package, package_id, options=[selectinload(Package.files)])
+            if pkg is None or pkg.post_state != PostState.pending:
+                return
+            if pkg.status != PackageStatus.done:
+                return
+            root = self.package_dir(pkg)
+            paths = [
+                self.file_paths(f, pkg)[0] for f in pkg.files if f.selected and f.state == FileState.done
+            ]
+            passwords = self._passwords_for(pkg)
+            delete = self._delete_archives_for(pkg)
+        if (pkg.options or {}).get("extract") is False:
+            self._set_post(
+                package_id, PostState.skipped, {"reason": "extraction turned off for this package"}
+            )
+            return
+        sets = find_sets(p for p in paths if p.exists())
+        if not sets:
+            self._set_post(package_id, PostState.skipped, {"reason": "no archives"})
+            return
+        self._set_post(
+            package_id, PostState.extracting, {"total": len(sets), "archives": [x.name for x in sets]}
+        )
+
+        async def progress(data: dict[str, Any]) -> None:
+            self.bus.publish("extract", {"package_id": package_id, **data})
+
+        extractor = Extractor(root=root, passwords=passwords, delete_archives=delete, progress=progress)
+        results = await extractor.run(paths)
+        detail = {
+            "archives": [r.as_dict() for r in results],
+            "extracted": sum(1 for r in results if r.state == "extracted"),
+            "total": len(results),
+        }
+        self._set_post(package_id, _post_state(results), detail)
+
+    def _set_post(self, package_id: int, state: PostState, detail: dict[str, Any]) -> None:
+        with self.sessions.begin() as s:
+            pkg = s.get(Package, package_id)
+            if pkg is None:
+                return
+            pkg.post_state = state
+            pkg.post_detail = detail
+            if state not in (PostState.pending, PostState.extracting):
+                level = "info" if state in (PostState.extracted, PostState.skipped) else "error"
+                bad = [a for a in detail.get("archives", []) if a.get("state") != "extracted"]
+                msg = "; ".join(f"{a['name']}: {a['state']} ({a['detail']})" for a in bad)
+                s.add(
+                    Event(
+                        level=level,
+                        kind=f"package.post.{state.value}",
+                        package_id=package_id,
+                        message=msg or pkg.name,
+                        data={"extracted": detail.get("extracted"), "total": detail.get("total")},
+                    )
+                )
+        self._emit_package(package_id)
+
+    async def reextract(self, package_id: int) -> None:
+        """Run extraction again (after adding a password, for example)."""
+        with self.sessions.begin() as s:
+            pkg = s.get(Package, package_id)
+            if pkg is None:
+                raise KeyError(package_id)
+            if package_id in self._post_tasks:
+                return
+            pkg.post_state = PostState.pending if pkg.status == PackageStatus.done else PostState.none
+            pkg.post_detail = {}
+        self._emit_package(package_id)
+        self.wake()
 
     # ------------------------------------------------------------------------------------------------
     # state transitions
@@ -750,6 +896,7 @@ class Engine:
             self._refresh_package(pid, emit=False)
 
     def _refresh_package(self, package_id: int, emit: bool = True) -> None:
+        wake = False
         with self.sessions.begin() as s:
             pkg = s.get(
                 Package, package_id, options=[selectinload(Package.files), selectinload(Package.links)]
@@ -758,6 +905,10 @@ class Engine:
                 return
             old = pkg.status
             new = derive_status(pkg)
+            if new == PackageStatus.done and pkg.post_state == PostState.none:
+                # Every selected file is done: extraction runs next (the scheduler picks it up).
+                pkg.post_state = PostState.pending
+                wake = True
             if new != old:
                 pkg.status = new
                 if new in (PackageStatus.done, PackageStatus.failed):
@@ -774,6 +925,8 @@ class Engine:
                     pkg.finished_at = None
         if emit:
             self._emit_package(package_id)
+        if wake:
+            self.wake()
 
     def _emit_package(self, package_id: int) -> None:
         with self.sessions() as s:
@@ -1086,6 +1239,27 @@ def _err(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
+def describe_error(exc: BaseException) -> tuple[str, str]:
+    """``(kind, message)`` for the link grabber: offline | quota | unavailable | captcha | auth | unsupported
+    | blocked | error."""
+    msg = str(exc).strip()
+    if isinstance(exc, Offline):
+        return "offline", f"offline: {msg}" if msg else "offline"
+    if isinstance(exc, QuotaExceeded):
+        return "quota", f"quota exceeded: {msg}" if msg else "quota exceeded"
+    if isinstance(exc, TemporarilyUnavailable):
+        return "unavailable", f"temporarily unavailable: {msg}" if msg else "temporarily unavailable"
+    if isinstance(exc, CaptchaRequired):
+        return "captcha", f"unsupported: captcha ({msg})" if msg else "unsupported: captcha"
+    if isinstance(exc, AuthRequired):
+        return "auth", f"needs account ({msg})" if msg else "needs account"
+    if isinstance(exc, Unsupported):
+        return "unsupported", f"unsupported: {msg}" if msg else "unsupported"
+    if isinstance(exc, BlockedDestination):
+        return "blocked", msg
+    return "error", _err(exc)
+
+
 def _unique_name(name: str, rel: str, taken: set[tuple[str, str]]) -> str:
     if (rel, name.lower()) not in taken:
         return name
@@ -1098,6 +1272,28 @@ def _unique_name(name: str, rel: str, taken: set[tuple[str, str]]) -> str:
         if (rel, cand.lower()) not in taken:
             return cand
         i += 1
+
+
+def file_digest(path: Path, algo: str) -> str:
+    h = hashlib.new(algo)
+    with path.open("rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+_POST_PRIORITY = ("wrong_password", "corrupt", "missing_volume", "failed")
+
+
+def _post_state(results: list[SetResult]) -> PostState:
+    """The package's post state: extracted when every set was, else the most telling failure."""
+    states = {r.state for r in results} | {n.state for r in results for n in r.nested}
+    if states <= {"extracted"}:
+        return PostState.extracted
+    for s in _POST_PRIORITY:
+        if s in states:
+            return PostState.corrupt if s == "missing_volume" else PostState(s)
+    return PostState.failed
 
 
 def derive_status(pkg: Package) -> PackageStatus:
@@ -1175,6 +1371,7 @@ def package_summary(pkg: Package, engine: Engine | None = None) -> dict[str, Any
             else None
         ),
         "post_state": pkg.post_state.value,
+        "post_detail": pkg.post_detail or {},
         "import_state": pkg.import_state.value,
         "size": size,
         "bytes_done": done,

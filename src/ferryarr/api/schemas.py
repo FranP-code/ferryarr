@@ -26,3 +26,15 @@ class ReorderRequest(BaseModel):
 
 class FileSelect(BaseModel):
     selected: bool
+
+
+class ExtractRequest(BaseModel):
+    passwords: list[str] = Field(default_factory=list, description="Extra passwords for this package")
+
+
+class HostPatch(BaseModel):
+    enabled: bool | None = None
+    concurrency: int | None = Field(default=None, ge=1, le=50)
+    credentials: dict[str, str | None] | None = Field(
+        default=None, description="Account fields to store (write-only); null clears them"
+    )

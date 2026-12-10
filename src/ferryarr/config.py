@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     allow_private_urls: bool = False
     http_timeout: float = 30.0
     user_agent: str = "Mozilla/5.0 (X11; Linux x86_64) ferryarr"
+    # Per-plugin base URL overrides, JSON: {"mediafire": "http://fakehost:8080/mediafire", ...}. For tests and
+    # the CI e2e stack; pasted links keep their real domains.
+    host_base_urls: dict[str, str] = Field(default_factory=dict)
 
     # --- UI-changeable settings (env wins and locks) -------------------------------------------------
     max_concurrent: int = Field(default=3, ge=1, le=50)

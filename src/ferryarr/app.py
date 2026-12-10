@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -52,13 +53,23 @@ def create_app(settings: Settings | None = None, *, start_engine: bool = True) -
             timeout=settings.http_timeout,
             user_agent=settings.user_agent,
         )
-        registry = build_registry(client)
+        registry = build_registry(
+            client,
+            base_urls=settings.host_base_urls,
+            credentials=store.host_credentials,
+            enabled=lambda name: bool(store.host_config(name)["enabled"]),
+        )
         bus = EventBus()
         engine = Engine(settings, sessions, registry, bus, store)
         st = AppState(settings, db, sessions, store, registry, bus, engine)
         app.state.ferryarr = st
         if start_engine:
             await engine.start()
+            # Load yt-dlp's extractor list off the event loop, so the first link-grabber match is fast.
+            from ferryarr.hosts.ytdlp import _load_extractors
+
+            warmup = asyncio.create_task(asyncio.to_thread(_load_extractors))
+            app.state.ytdlp_warmup = warmup
         st.ready = True
         log.info("ferryarr %s (%s) ready", build_info().version, build_info().commit[:12])
         try:

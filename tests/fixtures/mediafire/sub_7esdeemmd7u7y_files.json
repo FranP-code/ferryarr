@@ -1,0 +1,42 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "files",
+   "chunk_number": "1",
+   "folderkey": "7esdeemmd7u7y",
+   "files": [
+    {
+     "quickkey": "yd949e9ss14oyrc",
+     "hash": "e5bfbe309f86c06457e84e252a69405579f6b209ae939f741d853373184c7b89",
+     "filename": "iPad Document Browser Shots.jpeg",
+     "size": "21083",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/jpeg",
+     "links": {
+      "view": "https://www.mediafire.com/view/yd949e9ss14oyrc/iPad_Document_Browser_Shots.jpeg/file",
+      "normal_download": "https://www.mediafire.com/file/yd949e9ss14oyrc/iPad_Document_Browser_Shots.jpeg/file"
+     }
+    },
+    {
+     "quickkey": "4zo480y2kxqnudv",
+     "hash": "5489b5c60d3564a528dffd48314200bac3fe318ede600f0d43257421ca920700",
+     "filename": "iPad Interface Browser Shot.jpeg",
+     "size": "20894",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/jpeg",
+     "links": {
+      "view": "https://www.mediafire.com/view/4zo480y2kxqnudv/iPad_Interface_Browser_Shot.jpeg/file",
+      "normal_download": "https://www.mediafire.com/file/4zo480y2kxqnudv/iPad_Interface_Browser_Shot.jpeg/file"
+     }
+    }
+   ],
+   "more_chunks": "no"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

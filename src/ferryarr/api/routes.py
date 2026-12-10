@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -14,11 +14,17 @@ from sse_starlette.event import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
 from ferryarr.api.deps import state
-from ferryarr.api.schemas import FileSelect, PackageCreate, ReorderRequest, ResolveRequest
+from ferryarr.api.schemas import (
+    ExtractRequest,
+    FileSelect,
+    HostPatch,
+    PackageCreate,
+    ReorderRequest,
+    ResolveRequest,
+)
 from ferryarr.app import AppState
 from ferryarr.db.models import Event, File, Package
-from ferryarr.engine.core import PackageTooLarge, _err, package_summary
-from ferryarr.hosts.base import Offline
+from ferryarr.engine.core import PackageTooLarge, describe_error, package_summary
 from ferryarr.linkgrabber import extract_urls
 from ferryarr.system import system_info
 
@@ -118,6 +124,25 @@ async def retry_package(package_id: int, st: S) -> dict[str, Any]:
     return await _pkg_action(st, package_id, "retry")
 
 
+@v1.post("/packages/{package_id}/extract", tags=["packages"])
+async def extract_package(package_id: int, st: S, body: ExtractRequest | None = None) -> dict[str, Any]:
+    """Run archive extraction again, optionally with more passwords for this package."""
+    if body and body.passwords:
+        with st.sessions.begin() as s:
+            pkg = s.get(Package, package_id)
+            if pkg is None:
+                raise HTTPException(404, "package not found")
+            opts = dict(pkg.options or {})
+            known = list(opts.get("passwords") or [])
+            opts["passwords"] = known + [p for p in body.passwords if p and p not in known]
+            pkg.options = opts
+    try:
+        await st.engine.reextract(package_id)
+    except KeyError:
+        raise HTTPException(404, "package not found") from None
+    return _package(st, package_id)
+
+
 @v1.post("/packages/reorder", tags=["packages"])
 async def reorder_packages(body: ReorderRequest, st: S) -> dict[str, Any]:
     st.engine.reorder(body.ids)
@@ -197,32 +222,41 @@ async def linkgrabber_resolve(body: ResolveRequest, st: S) -> dict[str, Any]:
         entry: dict[str, Any] = {
             "url": url,
             "plugin": plugin.name if plugin else None,
+            "host_label": (plugin.label or plugin.name) if plugin else None,
+            "folder": False,
             "files": [],
             "error": None,
+            "error_kind": None,
         }
         if plugin is None:
-            entry.update(online=False, error="unsupported: no host plugin matches this URL")
+            entry.update(
+                online=False, error="unsupported: no host plugin matches this URL", error_kind="unsupported"
+            )
             return entry
         async with sem:
             try:
                 _name, files = await st.engine.resolve_url(url, use_cache=False)
-            except Offline as exc:
-                entry.update(online=False, error=f"offline: {exc}" if str(exc) else "offline")
-                return entry
             except Exception as exc:
-                entry.update(online=False, error=_err(exc))
+                kind, message = describe_error(exc)
+                entry.update(online=False, error=message, error_kind=kind)
                 return entry
         entry["online"] = any(f.online for f in files) if files else False
+        entry["folder"] = (
+            len(files) > 1 or any(f.rel_path for f in files) or bool(files and files[0].handle.get("folder"))
+        )
+        if not files:
+            entry["error"], entry["error_kind"] = "empty folder", "offline"
         entry["files"] = [
             {
                 "key": f.key,
                 "name": f.name,
                 "rel_path": f.rel_path,
                 "size": f.size,
-                "host": plugin.host_key(f.url),
+                "host": plugin.host_key_for(f),
                 "online": f.online,
                 "error": f.error,
                 "supports_range": f.supports_range,
+                "hash": f.hash_type,
             }
             for f in files
         ]
@@ -230,13 +264,55 @@ async def linkgrabber_resolve(body: ResolveRequest, st: S) -> dict[str, Any]:
 
     links = await asyncio.gather(*(one(u) for u in urls))
     total = sum(f["size"] or 0 for link in links for f in link["files"] if f["online"])
-    return {"urls": urls, "links": links, "total_size": total}
+    files = [f for link in links for f in link["files"]]
+    return {
+        "urls": urls,
+        "links": links,
+        "total_size": total,
+        "counts": {
+            "links": len(links),
+            "files": len(files),
+            "online": sum(1 for f in files if f["online"]),
+            "offline": sum(1 for f in files if not f["online"]),
+            "failed_links": sum(1 for link in links if link["error"]),
+        },
+    }
 
 
 # --- hosts / settings / history -------------------------------------------------------------------------
 @v1.get("/hosts", tags=["hosts"])
 async def hosts(st: S) -> dict[str, Any]:
-    return {"items": st.registry.describe()}
+    """Every host plugin: domains, capabilities, its settings (credentials never included) and recent
+    success/failure counts."""
+    return {"items": st.registry.describe(_host_config(st))}
+
+
+def _host_config(st: AppState) -> Callable[[str], dict[str, Any]]:
+    def cfg(name: str) -> dict[str, Any]:
+        plugin = st.registry.get(name)
+        public = st.store.host_public(name)
+        default = plugin.default_limit(name) if plugin else None
+        public["effective_concurrency"] = public["concurrency"] or default or st.store.get("max_per_host")
+        return public
+
+    return cfg
+
+
+@v1.patch("/hosts/{name}", tags=["hosts"])
+async def patch_host(name: str, body: HostPatch, st: S) -> dict[str, Any]:
+    """Enable/disable a host, set its concurrency, or store/clear its optional account credentials."""
+    plugin = st.registry.get(name)
+    if plugin is None:
+        raise HTTPException(404, "unknown host")
+    patch = body.model_dump(exclude_unset=True)
+    if "credentials" in patch and not plugin.credential_fields and patch["credentials"]:
+        raise HTTPException(422, f"{plugin.label or name} has no account settings")
+    try:
+        st.store.update_host(name, patch, plugin.credential_fields)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    st.engine.apply_settings()
+    return next(h for h in st.registry.describe(_host_config(st)) if h["name"] == name)
 
 
 @v1.get("/settings", tags=["settings"])

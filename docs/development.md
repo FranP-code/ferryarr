@@ -6,13 +6,25 @@
 |---|---|
 | `src/ferryarr/` | The Python package. `cli.py` (console script `ferryarr serve|selftest`), `app.py` (FastAPI factory, SPA, `URL_BASE`), `config.py` (env settings). |
 | `src/ferryarr/engine/` | The asyncio download engine: scheduler, states, retries, resume, pause/resume, disk guard, SSE event bus, settings store. |
-| `src/ferryarr/hosts/` | Host plugins. `base.py` is the interface and typed errors, `registry.py` the plugin list, `http.py` the generic HTTP(S) plugin, `netguard.py` the SSRF guard, `filenames.py` Content-Disposition parsing. |
+| `src/ferryarr/hosts/` | Host plugins. `base.py` is the interface, `PluginContext` (client, base URL overrides, credentials) and typed errors; `registry.py` the plugin list (order matters: specific hosts, then `ytdlp`, then the generic `http` catch-all); `http.py` the generic HTTP(S) plugin and the shared `stream_download`; one module per host (`mediafire`, `gdrive`, `mega`, `pixeldrain`, `dropbox`, `onedrive`, `gofile`, `onefichier`, `ytdlp`); `netguard.py` the SSRF guard; `filenames.py` Content-Disposition parsing. |
+| `src/ferryarr/archives.py` | Archive set detection (multi-part naming), extraction with 7-Zip (unrar fallback), password loop, nested once, zip-slip guard. The engine runs it once a package's selected files are done. |
 | `src/ferryarr/db/` | SQLAlchemy models and Alembic migrations (run at startup). |
 | `src/ferryarr/api/` | REST API under `/api/v1`, `/api/system`, `/healthz`, SSE at `/api/v1/events`. |
 | `src/ferryarr/arr/` | *arr API client (read-only mode for the selftest). |
 | `src/ferryarr/selftest.py` | `ferryarr selftest`. |
 | `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI. Playwright smoke in `web/e2e/`. |
-| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack; `tests/fakearr.py` + `tests/fixtures/arr/` a fake *arr; `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples. |
+| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a fake *arr; `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
+
+## Adding a host plugin
+
+1. Read `docs/host-research.md` and probe the host from a residential connection; record what you learn there.
+2. Write `src/ferryarr/hosts/<host>.py`: a `HostPlugin` with `match`, `resolve` (files and folders, `rel_path` for
+   subfolders, `hash_type`/`hash_value` when the host publishes one) and `download` (Range resume via `offset`, or
+   raise `RangeNotSupported`). Build every request URL from `self.ctx.base(name, default)` so tests and the e2e stack
+   can point it elsewhere. Map host answers to the typed errors in `base.py`; never wait without a bound.
+3. Add it to `build_plugins` in `registry.py` (before `ytdlp` and `http`).
+4. Record trimmed responses in `tests/fixtures/<host>/` (no personal data, no credential-shaped strings) and test
+   resolve/download with `tests/hostfixtures.Replay`. Add a public sample to `tests/live/sample-links.json`.
 
 ## Adding a migration
 
@@ -32,9 +44,9 @@ Triggers: pull requests, pushes to `main`, `v*` tags and manual dispatch.
 
 | Job | What it does |
 |---|---|
-| `verify` | Runs `./scripts/verify.sh`: ruff check, ruff format --check, pyright, pytest, then biome, tsc, vitest and the Vite build. |
+| `verify` | Installs 7-Zip with the RAR codec (`7zip`, `7zip-rar`), then runs `./scripts/verify.sh`: ruff check, ruff format --check, pyright, pytest, then biome, tsc, vitest and the Vite build. `FERRYARR_REQUIRE_7Z=1` makes the archive tests fail instead of skip when 7-Zip or the RAR codec is missing (locally they skip). |
 | `secrets` | The gitleaks CLI (pinned release, checksum-verified) over the full git history. |
-| `e2e` | Builds the image and runs `tests/e2e/run.sh`: docker compose starts ferryarr (as `1000:1000` plus group `10000`, with empty bind-mounted `/config` and `/data`) next to the fake file host. Through the public API it resolves a multi-file package (with and without Range and Content-Disposition), kills the ferryarr container mid-download, starts it again, and checks the queue continues (Range resume, or restart from zero when the server ignores Range), the final sizes and sha256, and the file mode (`UMASK=002`). Then it runs the Playwright smoke (Add, Queue updating live over SSE, done) at 1280 and 390 px, and `ferryarr selftest --json` inside the container with samples pointing at the fake host. M3 adds real Radarr/Sonarr services to `tests/e2e/compose.yml`. |
+| `e2e` | Builds the image and runs `tests/e2e/run.sh`: docker compose starts ferryarr (as `1000:1000` plus group `10000`, with empty bind-mounted `/config` and `/data`) next to the fake file host. Through the public API it resolves a multi-file package (with and without Range and Content-Disposition), kills the ferryarr container mid-download, starts it again, and checks the queue continues (Range resume, or restart from zero when the server ignores Range), the final sizes and sha256, and the file mode (`UMASK=002`). Then a package whose files come from the fake MediaFire (a folder) and the fake Google Drive (a file behind the large-file confirm step) downloads and its password-protected multi-part RAR5 is extracted with a password from the global list (`FERRYARR_HOST_BASE_URLS` points both plugins at the fake host). Then it runs the Playwright smoke (Add, Queue updating live over SSE, done) at 1280 and 390 px, and `ferryarr selftest --json` inside the container with samples pointing at the fake host. M3 adds real Radarr/Sonarr services to `tests/e2e/compose.yml`. |
 | `image` | Builds and pushes `ghcr.io/franp-code/ferryarr` with `GITHUB_TOKEN`. Pull requests from this repo get `:pr-<N>` (fork PRs build without pushing). `main` gets `:edge` and `:sha-<7>`. A `vX.Y.Z` tag gets `:X.Y.Z`, `:X.Y` and `:latest` for `linux/amd64,linux/arm64`. The image carries `FERRYARR_COMMIT` = the PR head sha (not the merge sha) or the pushed sha, which `/api/system` reports; the job checks it after pushing. Uses the buildx GHA cache. |
 
 Run the e2e stack yourself (needs Docker and a built image):
@@ -45,7 +57,8 @@ docker build -t ferryarr:e2e .
 ```
 
 With a remote Docker host, set `DOCKER_CONTEXT`, `E2E_HOST` (where its ports are reachable),
-`E2E_BIND=0.0.0.0`, and `E2E_STATE_DIR` / `E2E_FAKEHOST_DIR` to directories that exist on that host.
+`E2E_BIND=0.0.0.0`, and `E2E_STATE_DIR` / `E2E_FAKEHOST_DIR` / `E2E_ASSETS_DIR` (`tests/fixtures/archives`) to
+directories that exist on that host.
 
 ## The live check
 
@@ -63,7 +76,9 @@ The selftest (`src/ferryarr/selftest.py`):
   (`FERRYARR_SHIPPED_TOOLS`) are required checks; others are only reported;
 - writes, renames and reads back a file in `<DOWNLOAD_DIR>/.selftest/<run-id>/`;
 - downloads every sample in the sample list (default `/app/tests/live/sample-links.json`) with the real
-  host plugins and checks name and size. Samples marked `"required": false` don't fail the run;
+  host plugins: `file` samples check name and size, `folder` samples the file count and total size, and
+  `archive` samples (volumes from this repo's `test-assets` release) are extracted with their passwords and the
+  extracted files checked. Samples marked `"required": false` don't fail the run;
 - calls `GET /api/v3/system/status` on Radarr and Sonarr and `GET /api/v1/system/status` on Lidarr. The
   *arr client is read-only in selftest mode and refuses any other method before it reaches the network;
 - deletes its run dir and prints `{ok, version, commit, run_id, checks: [{name, ok, detail, seconds, required}]}`.
@@ -73,6 +88,7 @@ It exits 0 only when every required check passed. The PR is ready once the live 
 
 ## Opt-in live tests
 
-`uv run pytest -m live` downloads the public samples from `tests/live/sample-links.json`. CI never
-requires it. When you change the sample list, measure each file with `curl -sIL <url>` and record the
+`uv run pytest -m live` downloads the public samples from `tests/live/sample-links.json` with the same runner
+as the selftest (optional samples that fail are reported as xfail). CI never requires it. MEGA samples need
+`megatools` and the RAR5 sample needs a RAR codec (7-Zip with `7zip-rar`, or `unrar`); the image has both. When you change the sample list, measure each file with `curl -sIL <url>` and record the
 exact size. Prefer immutable URLs (release assets) and files of 10 MB or less.

@@ -1,16 +1,40 @@
 import { useMemo, useState } from "react";
+import { HostBadge } from "../components/HostBadge";
 import { useToast } from "../components/Toasts";
 import { Button, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { bytes } from "../lib/format";
-import type { ResolveResponse } from "../lib/types";
+import type { ErrorKind, ResolveResponse } from "../lib/types";
 
 const fileId = (url: string, key: string) => `${url}\n${key}`;
+
+const ERROR_LABELS: Record<ErrorKind, string> = {
+  offline: "Offline",
+  quota: "Quota exceeded, try later",
+  unavailable: "Host temporarily unavailable, try later",
+  captcha: "Needs a captcha (unsupported)",
+  auth: "Needs an account",
+  unsupported: "Unsupported",
+  blocked: "Blocked: private address",
+  error: "Could not check this link",
+};
+
+export function errorLabel(kind: ErrorKind | null | undefined): string {
+  return ERROR_LABELS[kind ?? "error"] ?? ERROR_LABELS.error;
+}
+
+function summary(c: NonNullable<ResolveResponse["counts"]>): string {
+  const parts = [`${c.online} ${c.online === 1 ? "file" : "files"} online`];
+  if (c.offline) parts.push(`${c.offline} offline`);
+  if (c.failed_links) parts.push(`${c.failed_links} ${c.failed_links === 1 ? "link" : "links"} failed`);
+  return parts.join(", ");
+}
 
 export function AddPage({ onStarted }: { onStarted: () => void }) {
   const toast = useToast();
   const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("links") ?? "");
   const [name, setName] = useState("");
+  const [passwords, setPasswords] = useState("");
   const [result, setResult] = useState<ResolveResponse | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"resolve" | "start" | null>(null);
@@ -58,10 +82,20 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
     }
     setBusy("start");
     try {
-      await api.createPackage({ name: name.trim() || undefined, links, excluded });
+      const pw = passwords
+        .split("\n")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      await api.createPackage({
+        name: name.trim() || undefined,
+        links,
+        excluded,
+        ...(pw.length ? { options: { passwords: pw } } : {}),
+      });
       toast("Download started");
       setText("");
       setName("");
+      setPasswords("");
       setResult(null);
       onStarted();
     } catch (e) {
@@ -76,6 +110,16 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
       const next = new Set(s);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      return next;
+    });
+
+  const setMany = (ids: string[], on: boolean) =>
+    setChecked((s) => {
+      const next = new Set(s);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
 
@@ -117,48 +161,111 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
           <h2 className="condensed mb-3 font-semibold text-foam text-xl">
             {result.links.length} {result.links.length === 1 ? "link" : "links"} found
           </h2>
-          <ul className="divide-y divide-rope rounded-lg border border-rope bg-hull">
-            {result.links.map((l) =>
-              l.files.length === 0 ? (
-                <li
+          {result.counts && (
+            <p className="-mt-1 mb-3 text-mist text-sm" data-testid="resolve-summary">
+              {summary(result.counts)}
+            </p>
+          )}
+          <div className="flex flex-col gap-3">
+            {result.links.map((l) => {
+              const usable = l.files.filter((f) => f.online).map((f) => fileId(l.url, f.key));
+              const allOn = usable.length > 0 && usable.every((id) => checked.has(id));
+              return (
+                <div
                   key={l.url}
-                  className="flex flex-wrap items-center gap-x-3 px-4 py-2.5 text-sm"
-                  data-testid="resolved-link-error"
+                  className="rounded-lg border border-rope bg-hull"
+                  data-testid="resolved-link"
+                  data-plugin={l.plugin ?? ""}
                 >
-                  <span className="min-w-0 flex-1 truncate text-mist">{l.url}</span>
-                  <span className="text-flare">{l.error ?? "offline"}</span>
-                </li>
-              ) : (
-                l.files.map((f) => {
-                  const id = fileId(l.url, f.key);
-                  return (
-                    <li key={id} className="px-4 py-2.5 text-sm" data-testid="resolved-file">
-                      <label className="flex cursor-pointer items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-rope border-b px-4 py-2 text-sm">
+                    <HostBadge plugin={l.plugin} label={l.host_label} />
+                    {l.folder && (
+                      <span className="text-mist" data-testid="folder-info">
+                        Folder · {l.files.length} {l.files.length === 1 ? "file" : "files"}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-mist text-xs" title={l.url}>
+                      {l.url}
+                    </span>
+                    {usable.length > 1 && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-mist">
                         <input
                           type="checkbox"
-                          checked={checked.has(id)}
-                          disabled={!f.online}
-                          onChange={() => toggle(id)}
+                          checked={allOn}
+                          onChange={() => setMany(usable, !allOn)}
                           className="h-4 w-4 accent-[var(--color-buoy)]"
                         />
-                        <span className="min-w-0 flex-1 truncate text-foam">
-                          {f.rel_path && <span className="text-mist">{f.rel_path}/</span>}
-                          {f.name}
-                        </span>
-                        <span className="hidden text-mist sm:inline">{f.host}</span>
-                        <span className="w-20 text-right text-mist">{bytes(f.size)}</span>
-                        <span className={`w-14 text-right ${f.online ? "text-tide" : "text-flare"}`}>
-                          {f.online ? "online" : "offline"}
-                        </span>
+                        All
                       </label>
-                    </li>
-                  );
-                })
-              ),
-            )}
-          </ul>
+                    )}
+                  </div>
+                  {l.files.length === 0 ? (
+                    <div
+                      className="flex flex-col gap-0.5 px-4 py-2.5 text-sm"
+                      data-testid="resolved-link-error"
+                      data-error-kind={l.error_kind ?? "error"}
+                    >
+                      <span className="text-flare">{errorLabel(l.error_kind)}</span>
+                      {l.error && <span className="text-mist text-xs">{l.error}</span>}
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-rope">
+                      {l.files.map((f) => {
+                        const id = fileId(l.url, f.key);
+                        return (
+                          <li key={id} className="px-4 py-2.5 text-sm" data-testid="resolved-file">
+                            <label
+                              className={`flex items-center gap-3 ${f.online ? "cursor-pointer" : "cursor-not-allowed"}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked.has(id)}
+                                disabled={!f.online}
+                                onChange={() => toggle(id)}
+                                className="h-4 w-4 accent-[var(--color-buoy)]"
+                              />
+                              <span className="min-w-0 flex-1 truncate text-foam">
+                                {f.rel_path && <span className="text-mist">{f.rel_path}/</span>}
+                                {f.name}
+                              </span>
+                              <span className="w-20 text-right text-mist">{bytes(f.size)}</span>
+                              <span className={`w-14 text-right ${f.online ? "text-tide" : "text-flare"}`}>
+                                {f.online ? "online" : "offline"}
+                              </span>
+                            </label>
+                            {!f.online && f.error && (
+                              <div className="mt-1 pl-7 text-flare text-xs">{f.error}</div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="mt-6 flex flex-col gap-1.5">
+            <label htmlFor="pkg-passwords" className="font-semibold text-foam text-sm">
+              Archive passwords
+            </label>
+            <textarea
+              id="pkg-passwords"
+              aria-describedby="pkg-passwords-help"
+              value={passwords}
+              onChange={(e) => setPasswords(e.target.value)}
+              rows={2}
+              spellCheck={false}
+              placeholder="Optional, one per line"
+              className="w-full resize-y rounded-md border border-rope bg-hull px-3 py-2 text-foam text-sm placeholder:text-mist/60 focus:border-buoy focus:outline-none"
+            />
+            <p id="pkg-passwords-help" className="text-mist text-xs">
+              Tried before the global password list when the archives are extracted.
+            </p>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex flex-1 flex-col gap-1.5">
               <label htmlFor="pkg-name" className="font-semibold text-foam text-sm">
                 Package name

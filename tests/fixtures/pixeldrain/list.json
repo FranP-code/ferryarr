@@ -1,0 +1,48 @@
+{
+ "success": true,
+ "id": "A8bgcg3f",
+ "title": "DAMI Pen 4",
+ "date_created": "2023-06-02T13:09:57.12Z",
+ "file_count": 3,
+ "files": [
+  {
+   "detail_href": "/file/zQbfA7sK/info",
+   "id": "zQbfA7sK",
+   "name": "DAMI PEN - S.sut",
+   "size": 385024,
+   "mime_type": "application/vnd.sqlite3",
+   "hash_sha256": "a66d6c0781b7d42e21539cd8af1268010422250c97ab5f1564275b9078c1152f",
+   "date_upload": "2023-06-02T13:09:52.217Z",
+   "availability": "",
+   "availability_message": "",
+   "can_download": true,
+   "download_speed_limit": 0
+  },
+  {
+   "detail_href": "/file/oxDEQ2UT/info",
+   "id": "oxDEQ2UT",
+   "name": "DAMI PEN 4 - A.sut",
+   "size": 589824,
+   "mime_type": "application/vnd.sqlite3",
+   "hash_sha256": "cd88406b12616e77fb4aa249b5e5b376b358e0a5ec4c76912d6bbfc0a198cf69",
+   "date_upload": "2023-06-02T13:09:52.352Z",
+   "availability": "",
+   "availability_message": "",
+   "can_download": true,
+   "download_speed_limit": 0
+  },
+  {
+   "detail_href": "/file/scGfnaDe/info",
+   "id": "scGfnaDe",
+   "name": "DAMI PEN 4 - B.sut",
+   "size": 495616,
+   "mime_type": "application/vnd.sqlite3",
+   "hash_sha256": "6d8bda47c988e75021fa8ee7b9a2107229bb3dad2774ddf9404024ad0447982c",
+   "date_upload": "2023-06-02T13:09:52.604Z",
+   "availability": "",
+   "availability_message": "",
+   "can_download": true,
+   "download_speed_limit": 0
+  }
+ ]
+}
