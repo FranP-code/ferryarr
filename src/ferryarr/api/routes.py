@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from sse_starlette.event import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
-from ferryarr import logbuffer
+from ferryarr import backup, logbuffer
 from ferryarr.api.deps import state
 from ferryarr.api.schemas import (
     ArrTestRequest,
@@ -209,7 +209,7 @@ async def target_options(app: str, st: S) -> dict[str, Any]:
 
 @v1.post("/targets/{app}", status_code=201, tags=["targets"])
 async def target_add(app: str, body: TargetAdd, st: S) -> dict[str, Any]:
-    """Add a movie or series: monitored, and never searched."""
+    """Add a movie, a series or an album (with its artist): monitored, and never searched."""
     try:
         return await st.engine.arr.add(
             app,
@@ -217,6 +217,8 @@ async def target_add(app: str, body: TargetAdd, st: S) -> dict[str, Any]:
             tvdb_id=body.tvdb_id,
             root_folder=body.root_folder,
             quality_profile=body.quality_profile,
+            mb_album_id=body.mb_album_id,
+            metadata_profile=body.metadata_profile,
         )
     except ARR_ERRORS as exc:
         raise _http_error(exc) from None
@@ -489,12 +491,69 @@ async def get_server_settings(st: S) -> dict[str, Any]:
     s = st.settings
     return {
         "auth": s.auth,
-        "api_key_set": s.api_key is not None and bool(s.api_key.get_secret_value()),
+        "auth_username": s.auth_username if s.auth != "none" else None,
+        "api_key_set": True,
+        "api_key_locked": st.store.api_key_locked,
         "url_base": s.url_base,
         "download_dir": str(s.download_dir),
         "log_level": s.log_level,
         "config_dir": str(s.config_dir),
+        "notifications": {
+            "configured": st.notifier.configured,
+            "on": sorted(st.notifier.enabled_states),
+            "quota_seconds": s.notify_quota_seconds,
+        },
+        "backups": {"dir": str(s.backups_path), "keep": s.backup_keep},
     }
+
+
+@v1.get("/settings/api_key", tags=["settings"])
+async def get_api_key(st: S) -> dict[str, Any]:
+    """The API key (for the Settings page, the bookmarklet and phone shortcuts). Behind the auth like
+    everything else."""
+    return {"api_key": st.store.api_key(), "locked": st.store.api_key_locked}
+
+
+@v1.post("/settings/api_key/regenerate", tags=["settings"])
+async def regenerate_api_key(st: S) -> dict[str, Any]:
+    """A new API key; the old one stops working at once. 409 when FERRYARR_API_KEY sets it."""
+    try:
+        key = st.store.regenerate_api_key()
+    except PermissionError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"api_key": key, "locked": False}
+
+
+@v1.post("/notifications/test", tags=["settings"])
+async def test_notification(st: S) -> dict[str, Any]:
+    """Send a test notification through Apprise. Always 200: ``{"ok", "error"}``."""
+    if not st.notifier.configured:
+        return {"ok": False, "error": "FERRYARR_APPRISE_URL is not set"}
+    ok, error = await st.notifier.send("ferryarr: test notification", "Notifications work.", "info")
+    return {"ok": ok, "error": error}
+
+
+@v1.get("/system/backups", tags=["system"])
+async def list_backups(st: S) -> dict[str, Any]:
+    """Daily database backups, newest first."""
+    items = await asyncio.to_thread(backup.list_backups, st.settings.backups_path)
+    return {
+        "dir": str(st.settings.backups_path),
+        "keep": st.settings.backup_keep,
+        "items": [b.as_dict() for b in items],
+    }
+
+
+@v1.post("/system/backups", status_code=201, tags=["system"])
+async def create_backup(st: S) -> dict[str, Any]:
+    """Back the database up now (replaces today's backup)."""
+    try:
+        path = await asyncio.to_thread(
+            backup.backup, st.settings.database_path, st.settings.backups_path, keep=st.settings.backup_keep
+        )
+    except backup.BackupError as exc:
+        raise HTTPException(500, str(exc)) from None
+    return {"name": path.name, "size": path.stat().st_size}
 
 
 @v1.post("/arr/{app}/test", tags=["settings"])

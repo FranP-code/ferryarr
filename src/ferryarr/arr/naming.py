@@ -198,3 +198,142 @@ def match_episodes(guess: EpisodeGuess, episodes: list[dict]) -> list[dict]:  # 
         found = [by_num[a] for a in guess.absolute if a in by_num]
         return found if len(found) == len(guess.absolute) else []
     return []
+
+
+# --- music (Lidarr) -----------------------------------------------------------------------------------
+AUDIO_EXTENSIONS = frozenset(
+    {
+        ".flac",
+        ".mp3",
+        ".m4a",
+        ".m4b",
+        ".aac",
+        ".ogg",
+        ".oga",
+        ".opus",
+        ".wav",
+        ".wma",
+        ".ape",
+        ".wv",
+        ".aif",
+        ".aiff",
+        ".alac",
+        ".dsf",
+        ".dff",
+        ".mka",
+    }
+)
+
+
+def is_audio(name: str) -> bool:
+    return PurePosixPath(name).suffix.lower() in AUDIO_EXTENSIONS
+
+
+@dataclass(frozen=True)
+class TrackGuess:
+    """Our own guess for one audio file: from its tags, else from its name."""
+
+    source: str  # "tags" | "filename"
+    title: str | None = None
+    number: int | None = None
+    disc: int | None = None
+
+    def describe(self) -> str:
+        parts = []
+        if self.disc:
+            parts.append(f"disc {self.disc}")
+        if self.number:
+            parts.append(f"track {self.number}")
+        if self.title:
+            parts.append(repr(self.title))
+        return ", ".join(parts) or "nothing"
+
+
+def _first_int(value: object) -> int | None:
+    if isinstance(value, list):
+        value = value[0] if value else None
+    m = re.match(r"\s*(\d{1,3})", str(value)) if value is not None else None
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+
+def read_track_tags(path: str) -> TrackGuess | None:
+    """Title, track and disc number from the file's tags (mutagen, "easy" keys for ID3/MP4/Vorbis). None when
+    the file has no usable tag or can't be read (a broken file is the *arr's call, not ours)."""
+    try:
+        import mutagen
+
+        audio = mutagen.File(path, easy=True)  # pyright: ignore[reportPrivateImportUsage]
+    except Exception:
+        return None
+    if audio is None or not audio.tags:
+        return None
+    tags = audio.tags
+
+    def get(key: str) -> object:
+        try:
+            v = tags.get(key)  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+        except (KeyError, ValueError):
+            return None
+        return v[0] if isinstance(v, list) and v else v
+
+    title = get("title")
+    number = _first_int(get("tracknumber"))
+    disc = _first_int(get("discnumber"))
+    if not title and not number:
+        return None
+    return TrackGuess("tags", title=str(title).strip() or None if title else None, number=number, disc=disc)
+
+
+# "01 - Title", "01. Title", "1-01 Title" (disc-track), "Artist - Album - 03 - Title", "Track 03".
+_DISC_TRACK = re.compile(r"^(?:cd|disc|disco)?[ ._-]*(\d)[-.](\d{2})(?!\d)[ ._-]*(.*)$")
+_TRACK_FIRST = re.compile(r"^(\d{1,3})(?!\d)\s*(?:[-._)]\s*|\s+)(.*)$")
+_TRACK_INNER = re.compile(r"(?:^|\s-\s)(\d{1,3})\s-\s(.+)$")
+_TRACK_WORD = re.compile(r"(?<![a-z])(?:track|pista)[ ._-]*(\d{1,3})(?!\d)", re.I)
+
+
+def parse_track_name(name: str) -> TrackGuess | None:
+    stem = PurePosixPath(name).stem.strip()
+    m = _DISC_TRACK.match(stem)
+    if m:
+        return TrackGuess(
+            "filename", title=m.group(3).strip() or None, number=int(m.group(2)), disc=int(m.group(1))
+        )
+    m = _TRACK_INNER.search(stem)
+    if m:
+        return TrackGuess("filename", title=m.group(2).strip() or None, number=int(m.group(1)))
+    m = _TRACK_FIRST.match(stem)
+    if m and 0 < int(m.group(1)) < 200:
+        return TrackGuess("filename", title=m.group(2).strip() or None, number=int(m.group(1)))
+    m = _TRACK_WORD.search(stem)
+    if m:
+        return TrackGuess("filename", number=int(m.group(1)))
+    return None
+
+
+def _norm_title(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", _fold(text))
+
+
+def match_track(guess: TrackGuess, tracks: list[dict]) -> dict | None:  # type: ignore[type-arg]
+    """The album track a guess points at: by title (normalized), narrowed by disc/number when several
+    share it; else by disc + number (``mediumNumber`` + ``absoluteTrackNumber``, disc 1 when unknown)."""
+    if guess.title:
+        wanted = _norm_title(guess.title)
+        hits = [t for t in tracks if wanted and _norm_title(str(t.get("title") or "")) == wanted]
+        if len(hits) > 1 and guess.number:
+            hits = [t for t in hits if t.get("absoluteTrackNumber") == guess.number] or hits
+        if len(hits) > 1 and guess.disc:
+            hits = [t for t in hits if t.get("mediumNumber") == guess.disc] or hits
+        if hits:
+            return hits[0]
+    if guess.number:
+        discs = {t.get("mediumNumber") for t in tracks}
+        disc = guess.disc or (1 if 1 in discs else None)
+        hits = [
+            t
+            for t in tracks
+            if t.get("absoluteTrackNumber") == guess.number and t.get("mediumNumber") == disc
+        ]
+        if len(hits) == 1:
+            return hits[0]
+    return None

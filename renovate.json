@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Etc/UTC",
+  "schedule": ["before 6am on monday"],
+  "labels": ["dependencies"],
+  "semanticCommits": "enabled",
+  "pinDigests": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "docker-compose": {
+    "enabled": false
+  },
+  "customManagers": [
+    {
+      "description": "Images in the e2e compose file, written as ${X_IMAGE:-repo:tag}",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tests/e2e/compose\\.yml$/"],
+      "matchStrings": ["\\$\\{[A-Z_]+_IMAGE:-(?<depName>[^:}\\s]+):(?<currentValue>[^}\\s]+)\\}"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One weekly PR for every non-major update",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-minor-patch"
+    },
+    {
+      "description": "GitHub Actions together, majors included",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "The real *arr images of the CI e2e stack, together; linuxserver tags are <version>.<build>-ls<n>",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/sonarr",
+        "lscr.io/linuxserver/lidarr"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$",
+      "groupName": "e2e *arr images"
+    },
+    {
+      "description": "Stay on Python 3.13 (pyproject: >=3.13,<3.14) until a deliberate upgrade",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "allowedVersions": "/^3\\.13[.-]/"
+    },
+    {
+      "description": "Stay on Node 22 (CI and the web build) until a deliberate upgrade",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["node"],
+      "allowedVersions": "/^22[.-]/"
+    },
+    {
+      "description": "yt-dlp on its own: extractor fixes matter, and a bad release must be easy to revert",
+      "matchPackageNames": ["yt-dlp"],
+      "groupName": "yt-dlp",
+      "groupSlug": "yt-dlp"
+    }
+  ]
+}

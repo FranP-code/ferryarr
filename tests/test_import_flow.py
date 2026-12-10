@@ -582,6 +582,8 @@ async def test_unconfigured_arr_is_a_clear_api_error(tmp_path: Path, monkeypatch
         r = await c.get("/api/v1/targets/radarr/library")
         assert r.status_code == 409 and "radarr is not configured" in r.json()["detail"]
         r = await c.get("/api/v1/targets/lidarr/library")
+        assert r.status_code == 409 and "lidarr is not configured" in r.json()["detail"]
+        r = await c.get("/api/v1/targets/readarr/library")
         assert r.status_code == 422
 
 

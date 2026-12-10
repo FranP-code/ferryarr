@@ -1,0 +1,41 @@
+[
+ {
+  "artistName": "Nine Inch Nails",
+  "foreignArtistId": "b7ffd2af-418f-4be2-bdd1-22f8b48613da",
+  "artistType": "Group",
+  "status": "continuing",
+  "qualityProfileId": 0,
+  "metadataProfileId": 0,
+  "monitored": false,
+  "monitorNewItems": "all",
+  "folder": "Nine Inch Nails",
+  "remotePoster": "https://images.lidarr.audio/cache/https://assets.fanart.tv/fanart/nine-inch-nails-4fbb642d774b9.jpg",
+  "images": [
+   {
+    "coverType": "poster",
+    "remoteUrl": "https://images.lidarr.audio/cache/https://assets.fanart.tv/fanart/nine-inch-nails-4fbb642d774b9.jpg"
+   }
+  ]
+ },
+ {
+  "artistName": "Nine Inch Nails",
+  "foreignArtistId": "93e1cea8-0e66-4bbb-bf6a-5747796ce618",
+  "status": "continuing",
+  "qualityProfileId": 0,
+  "metadataProfileId": 0,
+  "monitored": false,
+  "monitorNewItems": "all",
+  "folder": "Nine Inch Nails"
+ },
+ {
+  "artistName": "Not Nine Inch Nails",
+  "foreignArtistId": "52474f36-5caa-45a5-89a6-ca25daa81195",
+  "artistType": "Group",
+  "status": "continuing",
+  "qualityProfileId": 0,
+  "metadataProfileId": 0,
+  "monitored": false,
+  "monitorNewItems": "all",
+  "folder": "Not Nine Inch Nails"
+ }
+]

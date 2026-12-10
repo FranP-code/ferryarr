@@ -1,1 +1,12 @@
-{"appName":"Lidarr","instanceName":"Lidarr","version":"2.12.4.4658","isDocker":true,"isLinux":true,"authentication":"forms","databaseType":"sqLite","urlBase":"","runtimeName":".NET","branch":"master"}
+{
+ "appName": "Lidarr",
+ "instanceName": "Lidarr",
+ "version": "3.1.6.5079",
+ "isDocker": true,
+ "isLinux": true,
+ "authentication": "external",
+ "databaseType": "sqLite",
+ "urlBase": "",
+ "runtimeName": "netcore",
+ "branch": "master"
+}

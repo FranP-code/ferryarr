@@ -3,8 +3,8 @@
 It (a) reports tool versions, (b) downloads each sample into ``<DOWNLOAD_DIR>/.selftest/<run-id>/`` and
 checks name and size (folders: file count and total size), (c) extracts the archive samples and checks the
 extracted files, (d) does a write/rename test in the download dir, (e) calls read-only GET endpoints on each
-configured *arr app (system/status; Radarr and Sonarr also rootfolder, qualityprofile, language with the
-configured import language, and manualimport on a run-dir folder holding one generated release file),
+configured *arr app (system/status; then rootfolder, qualityprofile, language with the configured import
+language (Lidarr: metadataprofile) and manualimport on a run-dir folder holding one generated release file),
 (f) deletes its run dir and (g) prints ``{ok, checks: [{name, ok, detail, seconds,
 required}], ...}``. ``ok`` is true only when every required check passed.
 """
@@ -243,22 +243,30 @@ async def run_selftest(settings: Settings, samples: Path | None = None) -> Repor
     return Report(ok=ok, version=info.version, commit=info.commit, run_id=run_id, checks=checks)
 
 
-IMPORT_APPS: tuple[ArrApp, ...] = ("radarr", "sonarr")
-# One tiny stand-in "video" per app, named like a real release. The *arr lists and parses it by name (it
-# reads no media info for this): verified against Radarr 6.4 and Sonarr 4.0.
+IMPORT_APPS: tuple[ArrApp, ...] = ("radarr", "sonarr", "lidarr")
+# One tiny stand-in file per app, named like a real release. The *arr lists and parses it by name (it
+# reads no media info for this): verified against Radarr 6.4, Sonarr 4.0 and Lidarr 3.1 (Lidarr lists random
+# bytes named `.flac` with quality FLAC and the rejection "Couldn't find similar album").
 SELFTEST_RELEASES: dict[str, str] = {
     "radarr": "Ferryarr.Selftest.2024.1080p.WEB-DL.Latino.x264-FERRYARR.mkv",
     "sonarr": "Ferryarr.Selftest.S01E02.1080p.WEB-DL.Latino.x264-FERRYARR.mkv",
+    "lidarr": "Ferryarr Selftest - 2024 - Ferryarr Selftest Album - 01 - Ferryarr Selftest Track.flac",
+}
+# Lidarr has no per-file language: it checks its metadata profiles instead.
+IMPORT_CHECKS: dict[str, tuple[str, ...]] = {
+    "radarr": ("rootfolder", "qualityprofile", "language", "manualimport"),
+    "sonarr": ("rootfolder", "qualityprofile", "language", "manualimport"),
+    "lidarr": ("rootfolder", "qualityprofile", "metadataprofile", "manualimport"),
 }
 
 
 async def arr_import_checks(
     app: ArrApp, settings: Settings, run_dir: Path, *, reachable: bool
 ) -> list[Check]:
-    """``rootfolder``, ``qualityprofile``, ``language`` (the configured import language must exist, by name)
-    and ``manualimport`` (a GET on a folder holding one generated release file: it must be listed and
-    parsed). Read-only: nothing is imported."""
-    names = ("rootfolder", "qualityprofile", "language", "manualimport")
+    """``rootfolder``, ``qualityprofile``, ``language`` (the configured import language must exist, by name;
+    Lidarr: ``metadataprofile`` instead) and ``manualimport`` (a GET on a folder holding one generated
+    release file: it must be listed and parsed). Read-only: nothing is imported."""
+    names = IMPORT_CHECKS[app]
     if not reachable:
         return [Check(f"arr:{app}:{n}", False, f"{app} is not reachable", 0.0) for n in names]
     language = settings.default_language
@@ -282,6 +290,11 @@ async def arr_import_checks(
         found = await c.language_by_name(language)
         return True, f"{found['name']} (id {found['id']})"
 
+    async def metadataprofile(c: Any) -> tuple[bool, str]:
+        profiles = await c.metadata_profiles()
+        names_ = [str(p.get("name")) for p in profiles]
+        return bool(profiles), f"{len(profiles)}: {', '.join(names_)}" if profiles else "no metadata profile"
+
     async def manualimport(c: Any) -> tuple[bool, str]:
         name = SELFTEST_RELEASES[app]
         folder.mkdir(parents=True, exist_ok=True)
@@ -297,10 +310,19 @@ async def arr_import_checks(
         quality = ((item.get("quality") or {}).get("quality") or {}).get("name")
         langs = ", ".join(str(x.get("name")) for x in item.get("languages") or []) or "none"
         rejections = ", ".join(str(r.get("reason")) for r in item.get("rejections") or []) or "none"
-        return bool(quality), f"parsed {name}: quality {quality}, languages {langs}, rejections {rejections}"
+        ok = bool(quality) and quality != "Unknown"
+        return ok, f"parsed {name}: quality {quality}, languages {langs}, rejections {rejections}"
 
+    fns = {
+        "rootfolder": rootfolder,
+        "qualityprofile": qualityprofile,
+        "language": lang,
+        "metadataprofile": metadataprofile,
+        "manualimport": manualimport,
+    }
     out = []
-    for n, fn in zip(names, (rootfolder, qualityprofile, lang, manualimport), strict=True):
+    for n in names:
+        fn = fns[n]
 
         async def run(fn: Callable[[Any], Awaitable[tuple[bool, str]]] = fn) -> tuple[bool, str]:
             return await with_client(fn)

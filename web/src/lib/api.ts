@@ -1,5 +1,6 @@
 import type {
   ArrApp,
+  BackupItem,
   HistoryFilter,
   HistoryItem,
   HostView,
@@ -19,6 +20,7 @@ export interface ReviewFilePatch {
   path: string;
   excluded?: boolean;
   episode_ids?: number[];
+  track_ids?: number[];
   language?: string;
   quality?: string;
 }
@@ -43,6 +45,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (res.status === 401 && !path.startsWith("api/v1/settings/api_key")) {
+    // The session expired (form auth): reload into the login page, coming back here afterwards.
+    onUnauthorized();
+  }
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
@@ -56,6 +62,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Reload so the server's auth (login page or Basic prompt) takes over. Once per page. */
+let reloading = false;
+export function onUnauthorized(): void {
+  if (reloading || typeof window === "undefined" || import.meta.env?.MODE === "test") return;
+  reloading = true;
+  window.location.reload();
 }
 
 export const api = {
@@ -83,7 +97,14 @@ export const api = {
   targetOptions: (app: ArrApp) => request<TargetOptions>("GET", `api/v1/targets/${app}/options`),
   addTarget: (
     app: ArrApp,
-    body: { tmdb_id?: number; tvdb_id?: number; root_folder?: string; quality_profile?: string | number },
+    body: {
+      tmdb_id?: number;
+      tvdb_id?: number;
+      mb_album_id?: string;
+      root_folder?: string;
+      quality_profile?: string | number;
+      metadata_profile?: string | number;
+    },
   ) => request<{ added: boolean; item: TargetItem }>("POST", `api/v1/targets/${app}`, body),
   setTarget: (id: number, target: { app: ArrApp; id: number } | null) =>
     request<PackageView>("PUT", `api/v1/packages/${id}/target`, target ?? { app: null }),
@@ -123,6 +144,12 @@ export const api = {
       `api/v1/arr/${app}/test`,
       body,
     ),
+  apiKey: () => request<{ api_key: string; locked: boolean }>("GET", "api/v1/settings/api_key"),
+  regenerateApiKey: () =>
+    request<{ api_key: string; locked: boolean }>("POST", "api/v1/settings/api_key/regenerate"),
+  testNotification: () => request<{ ok: boolean; error: string | null }>("POST", "api/v1/notifications/test"),
+  backups: () => request<{ dir: string; keep: number; items: BackupItem[] }>("GET", "api/v1/system/backups"),
+  backupNow: () => request<{ name: string; size: number }>("POST", "api/v1/system/backups"),
   logs: (limit = 200) => request<{ items: LogLine[] }>("GET", `api/v1/system/logs?limit=${limit}`),
   history: (filter: HistoryFilter, q: string) =>
     request<{ items: HistoryItem[]; counts: Record<HistoryFilter, number> }>(

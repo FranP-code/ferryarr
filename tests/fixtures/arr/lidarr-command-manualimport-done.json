@@ -1,0 +1,94 @@
+{
+ "name": "ManualImport",
+ "commandName": "Manual Import",
+ "message": "Manually imported 3 files",
+ "body": {
+  "files": [
+   {
+    "path": "/data/downloads/ferryarr/1-the-slip/02 - 1,000,000.flac",
+    "artistId": 1,
+    "albumId": 3,
+    "albumReleaseId": 51,
+    "trackIds": [
+     580
+    ],
+    "quality": {
+     "quality": {
+      "id": 6,
+      "name": "FLAC"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "indexerFlags": 0,
+    "disableReleaseSwitching": true
+   },
+   {
+    "path": "/data/downloads/ferryarr/1-the-slip/03 - Letting You.flac",
+    "artistId": 1,
+    "albumId": 3,
+    "albumReleaseId": 51,
+    "trackIds": [
+     581
+    ],
+    "quality": {
+     "quality": {
+      "id": 6,
+      "name": "FLAC"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "indexerFlags": 0,
+    "disableReleaseSwitching": true
+   },
+   {
+    "path": "/data/downloads/ferryarr/1-the-slip/01 - 999,999.flac",
+    "artistId": 1,
+    "albumId": 3,
+    "albumReleaseId": 51,
+    "trackIds": [
+     579
+    ],
+    "quality": {
+     "quality": {
+      "id": 6,
+      "name": "FLAC"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "indexerFlags": 0,
+    "disableReleaseSwitching": true
+   }
+  ],
+  "sendUpdatesToClient": true,
+  "requiresDiskAccess": true,
+  "importMode": "move",
+  "replaceExistingFiles": false,
+  "updateScheduledTask": true,
+  "isExclusive": false,
+  "isTypeExclusive": false,
+  "isLongRunning": false,
+  "name": "ManualImport",
+  "trigger": "manual",
+  "suppressMessages": false
+ },
+ "priority": "high",
+ "status": "completed",
+ "result": "successful",
+ "queued": "2026-12-10T22:10:55Z",
+ "started": "2026-12-10T22:10:55Z",
+ "ended": "2026-12-10T22:10:55Z",
+ "trigger": "manual",
+ "id": 6
+}

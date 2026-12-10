@@ -1,0 +1,89 @@
+[
+ {
+  "albumId": 3,
+  "artistId": 1,
+  "trackId": 581,
+  "sourceTitle": "03 - Letting You",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "date": "2026-12-10T22:10:55Z",
+  "eventType": "trackFileImported",
+  "data": {
+   "fileId": "3",
+   "droppedPath": "/data/downloads/ferryarr/1-the-slip/03 - Letting You.flac",
+   "importedPath": "/data/music/Nine Inch Nails/03 - Letting You.flac",
+   "downloadClient": null,
+   "releaseGroup": null,
+   "size": "55276",
+   "indexerFlags": "0"
+  },
+  "id": 3
+ },
+ {
+  "albumId": 3,
+  "artistId": 1,
+  "trackId": 580,
+  "sourceTitle": "02 - 1,000,000",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "date": "2026-12-10T22:10:55Z",
+  "eventType": "trackFileImported",
+  "data": {
+   "fileId": "2",
+   "droppedPath": "/data/downloads/ferryarr/1-the-slip/02 - 1,000,000.flac",
+   "importedPath": "/data/music/Nine Inch Nails/02 - 1,000,000.flac",
+   "downloadClient": null,
+   "releaseGroup": null,
+   "size": "54600",
+   "indexerFlags": "0"
+  },
+  "id": 2
+ },
+ {
+  "albumId": 3,
+  "artistId": 1,
+  "trackId": 579,
+  "sourceTitle": "01 - 999,999",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "date": "2026-12-10T22:10:55Z",
+  "eventType": "trackFileImported",
+  "data": {
+   "fileId": "1",
+   "droppedPath": "/data/downloads/ferryarr/1-the-slip/01 - 999,999.flac",
+   "importedPath": "/data/music/Nine Inch Nails/01 - 999,999.flac",
+   "downloadClient": null,
+   "releaseGroup": null,
+   "size": "53688",
+   "indexerFlags": "0"
+  },
+  "id": 1
+ }
+]

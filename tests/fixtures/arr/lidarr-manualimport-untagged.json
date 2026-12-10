@@ -1,0 +1,55 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/2-untagged/Pista Desconocida.mp3",
+  "name": "Pista Desconocida",
+  "size": 48945,
+  "albumReleaseId": 0,
+  "quality": {
+   "quality": {
+    "id": 22,
+    "name": "MP3-128"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "qualityWeight": 14,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Couldn't find similar album for [/data/downloads/ferryarr/2-untagged]",
+    "type": "permanent"
+   }
+  ],
+  "additionalFile": false,
+  "replaceExistingFiles": true,
+  "disableReleaseSwitching": false,
+  "id": 1905681962,
+  "artist": {
+   "artistName": "Nine Inch Nails",
+   "foreignArtistId": "b7ffd2af-418f-4be2-bdd1-22f8b48613da",
+   "artistType": "Group",
+   "status": "continuing",
+   "path": "/data/music/Nine Inch Nails",
+   "qualityProfileId": 1,
+   "metadataProfileId": 1,
+   "monitored": false,
+   "monitorNewItems": "none",
+   "id": 1
+  },
+  "album": null,
+  "tracks": [],
+  "audioTags": {
+   "title": "Desconocida",
+   "artistTitle": "Pista",
+   "discNumber": 0,
+   "discCount": 0,
+   "year": 0,
+   "trackNumbers": [
+    0
+   ]
+  }
+ }
+]

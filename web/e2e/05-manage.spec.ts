@@ -44,13 +44,33 @@ test("Settings: test the *arr connections, edit downloads and passwords, see env
   await page.getByRole("button", { name: "Add", exact: true }).click();
   const list = page.getByTestId("password-list");
   await expect(list).not.toContainText(pw);
-  await page.getByRole("button", { name: "Show" }).click();
+  await page.getByRole("region", { name: "Archive passwords" }).getByRole("button", { name: "Show" }).click();
   await expect(list).toContainText(pw);
   const row = list.locator("li").filter({ hasText: pw });
   await row.getByRole("button", { name: /Remove password/ }).click();
   await expect(list).not.toContainText(pw);
 
   await expect(page.getByTestId("auth-mode")).toContainText("None");
+
+  // Security: the API key (generated on first start) works on the API; the bookmarklet opens /add with a link.
+  const security = page.getByRole("region", { name: "Security" });
+  await security.getByRole("button", { name: "Show" }).click();
+  const key = (await page.getByTestId("api-key").textContent())?.trim() ?? "";
+  expect(key).toMatch(/^[0-9a-f]{32}$/);
+  const r = await page.request.get("api/v1/packages", { headers: { "X-Api-Key": key } });
+  expect(r.status()).toBe(200);
+  const href = (await page.getByTestId("bookmarklet").getAttribute("href")) ?? "";
+  expect(href.startsWith("javascript:")).toBe(true);
+  expect(href).toContain(new URL("add", page.url()).toString());
+  await expect(page.getByTestId("backup-list")).toContainText("ferryarr-");
+});
+
+test("/add?links= pre-fills the Add page and checks the link (bookmarklet target)", async ({ page }) => {
+  const fakehost = process.env.FAKEHOST_URL ?? "http://fakehost:8080";
+  const link = `${fakehost}/f/4096/bookmarklet-test.bin`;
+  await page.goto(`add?links=${encodeURIComponent(link)}`);
+  await expect(page.locator("#links")).toHaveValue(link);
+  await expect(page.getByTestId("resolved-file").filter({ hasText: "bookmarklet-test.bin" })).toBeVisible();
 });
 
 test("Hosts: capabilities, health counters, concurrency and write-only credentials", async ({ page }) => {

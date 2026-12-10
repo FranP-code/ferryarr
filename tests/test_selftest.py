@@ -83,7 +83,15 @@ async def test_selftest_ok(fh: FakeHost, tmp_path: Path, fake_arrs: dict[str, Fa
         assert "quality WEBDL-720p" in by[f"arr:{app}:manualimport"].detail
     assert "/data/movies" in by["arr:radarr:rootfolder"].detail
     assert "HD-1080p" in by["arr:sonarr:qualityprofile"].detail
-    assert not any(n.startswith("arr:lidarr:") for n in by)  # Lidarr import is M5
+    # M5: Lidarr's read-only checks (metadata profiles instead of a language).
+    for n in ("rootfolder", "qualityprofile", "metadataprofile", "manualimport"):
+        c = by[f"arr:lidarr:{n}"]
+        assert c.ok and c.required, (c.name, c.detail)
+    assert "arr:lidarr:language" not in by
+    assert "/data/music" in by["arr:lidarr:rootfolder"].detail
+    assert "Standard" in by["arr:lidarr:metadataprofile"].detail
+    assert "parsed Ferryarr Selftest" in by["arr:lidarr:manualimport"].detail
+    assert "quality FLAC" in by["arr:lidarr:manualimport"].detail
     assert by["cleanup"].ok
     # Tools: not shipped in this test env → reported, not required.
     assert all(not c.required for n, c in by.items() if n.startswith("tool:"))
@@ -92,7 +100,13 @@ async def test_selftest_ok(fh: FakeHost, tmp_path: Path, fake_arrs: dict[str, Fa
     # Only GETs reached the *arr apps.
     for fake in fake_arrs.values():
         assert fake.requests and all(r.method == "GET" for r in fake.requests)
-    assert [r.url.path for r in fake_arrs["lidarr"].requests] == ["/api/v1/system/status"]
+    assert {r.url.path for r in fake_arrs["lidarr"].requests} == {
+        "/api/v1/system/status",
+        "/api/v1/rootfolder",
+        "/api/v1/qualityprofile",
+        "/api/v1/metadataprofile",
+        "/api/v1/manualimport",
+    }
     radarr_paths = {r.url.path for r in fake_arrs["radarr"].requests}
     assert {"/api/v3/rootfolder", "/api/v3/qualityprofile", "/api/v3/language", "/api/v3/manualimport"} <= (
         radarr_paths
@@ -118,8 +132,9 @@ async def test_selftest_manualimport_must_see_the_file(fh: FakeHost, tmp_path: P
     hint at FERRYARR_ARR_PATH_MAP."""
     s = _arr_settings(tmp_path, fake_arrs, arr_path_map=f"{tmp_path}:/elsewhere")
     report = await selftest_mod.run_selftest(s, samples=write_samples(tmp_path / "s.json", fh))
-    c = next(c for c in report.checks if c.name == "arr:radarr:manualimport")
-    assert not c.ok and "ARR_PATH_MAP" in c.detail and "/elsewhere/" in c.detail
+    for app in ("radarr", "lidarr"):
+        c = next(c for c in report.checks if c.name == f"arr:{app}:manualimport")
+        assert not c.ok and "ARR_PATH_MAP" in c.detail and "/elsewhere/" in c.detail
     assert not report.ok
 
 

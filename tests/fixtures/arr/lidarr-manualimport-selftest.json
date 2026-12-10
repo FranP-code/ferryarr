@@ -1,0 +1,78 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/.selftest/x/manualimport-lidarr/01 - Track.mp3",
+  "name": "01 - Track",
+  "size": 4096,
+  "albumReleaseId": 0,
+  "quality": {
+   "quality": {
+    "id": 0,
+    "name": "Unknown"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "qualityWeight": 2,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Couldn't find similar album for [/data/downloads/ferryarr/.selftest/x/manualimport-lidarr]",
+    "type": "permanent"
+   }
+  ],
+  "additionalFile": false,
+  "replaceExistingFiles": true,
+  "disableReleaseSwitching": false,
+  "id": 1014140973,
+  "artist": null,
+  "album": null,
+  "tracks": [],
+  "audioTags": {
+   "discNumber": 0,
+   "discCount": 0,
+   "year": 0,
+   "trackNumbers": []
+  }
+ },
+ {
+  "path": "/data/downloads/ferryarr/.selftest/x/manualimport-lidarr/Ferryarr Selftest - 2024 - Ferryarr Selftest Album - 01 - Ferryarr Selftest Track.flac",
+  "name": "Ferryarr Selftest - 2024 - Ferryarr Selftest Album - 01 - Ferryarr Selftest Track",
+  "size": 4096,
+  "albumReleaseId": 0,
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "qualityWeight": 23,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Couldn't find similar album for [/data/downloads/ferryarr/.selftest/x/manualimport-lidarr]",
+    "type": "permanent"
+   }
+  ],
+  "additionalFile": false,
+  "replaceExistingFiles": true,
+  "disableReleaseSwitching": false,
+  "id": 155723956,
+  "artist": null,
+  "album": null,
+  "tracks": [],
+  "audioTags": {
+   "discNumber": 0,
+   "discCount": 0,
+   "year": 0,
+   "trackNumbers": []
+  }
+ }
+]
