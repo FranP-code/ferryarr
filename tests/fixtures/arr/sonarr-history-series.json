@@ -1,0 +1,125 @@
+[
+ {
+  "episodeId": 8,
+  "seriesId": 1,
+  "sourceTitle": "Superman Capitulo 3 Latino",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:12:19Z",
+  "eventType": "downloadFolderImported",
+  "data": {
+   "fileId": "3",
+   "droppedPath": "/data/downloads/ferryarr/3-superman-review/Superman Capitulo 3 Latino.mkv",
+   "importedPath": "/data/tv/Superman (1941)/Season 1/Superman Capitulo 3 Latino.mkv",
+   "downloadClient": null,
+   "downloadClientName": null,
+   "releaseGroup": null,
+   "customFormatScore": "0",
+   "size": "134691",
+   "indexerFlags": "0",
+   "releaseType": "SingleEpisode"
+  },
+  "id": 3
+ },
+ {
+  "episodeId": 7,
+  "seriesId": 1,
+  "sourceTitle": "Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:08:47Z",
+  "eventType": "downloadFolderImported",
+  "data": {
+   "fileId": "2",
+   "droppedPath": "/data/downloads/ferryarr/2-superman/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+   "importedPath": "/data/tv/Superman (1941)/Season 1/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+   "downloadClient": null,
+   "downloadClientName": null,
+   "releaseGroup": null,
+   "customFormatScore": "0",
+   "size": "134691",
+   "indexerFlags": "0",
+   "releaseType": "SingleEpisode"
+  },
+  "id": 2
+ },
+ {
+  "episodeId": 6,
+  "seriesId": 1,
+  "sourceTitle": "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "web",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:08:47Z",
+  "eventType": "downloadFolderImported",
+  "data": {
+   "fileId": "1",
+   "droppedPath": "/data/downloads/ferryarr/2-superman/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+   "importedPath": "/data/tv/Superman (1941)/Season 1/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+   "downloadClient": null,
+   "downloadClientName": null,
+   "releaseGroup": "FERRY",
+   "customFormatScore": "0",
+   "size": "134691",
+   "indexerFlags": "0",
+   "releaseType": "SingleEpisode"
+  },
+  "id": 1
+ }
+]

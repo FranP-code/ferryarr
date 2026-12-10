@@ -10,10 +10,10 @@
 | `src/ferryarr/archives.py` | Archive set detection (multi-part naming), extraction with 7-Zip (unrar fallback), password loop, nested once, zip-slip guard. The engine runs it once a package's selected files are done. |
 | `src/ferryarr/db/` | SQLAlchemy models and Alembic migrations (run at startup). |
 | `src/ferryarr/api/` | REST API under `/api/v1`, `/api/system`, `/healthz`, SSE at `/api/v1/events`. |
-| `src/ferryarr/arr/` | *arr API client (read-only mode for the selftest). |
+| `src/ferryarr/arr/` | *arr integration (M3, see `docs/arr-import.md`): `client.py` typed Radarr/Sonarr clients (timeouts, GET retries on 5xx, key never logged, read-only mode for the selftest); `service.py` targets (cached library, lookup, add without search); `naming.py` our own release-name parse (samples/extras, SxxEyy, 1x02, Capitulo N, absolute); `importer.py` scan → review list → ManualImport → confirm → cleanup. `engine/imports.py` runs it from the scheduler. |
 | `src/ferryarr/selftest.py` | `ferryarr selftest`. |
 | `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI. Playwright smoke in `web/e2e/`. |
-| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a fake *arr; `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
+| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a stateful fake Radarr/Sonarr built from recorded Radarr 6.4 / Sonarr 4.0 responses (refuses an add that would search, simulates scan, ManualImport, history and files); `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
 
 ## Adding a host plugin
 
@@ -79,8 +79,13 @@ The selftest (`src/ferryarr/selftest.py`):
   host plugins: `file` samples check name and size, `folder` samples the file count and total size, and
   `archive` samples (volumes from this repo's `test-assets` release) are extracted with their passwords and the
   extracted files checked. Samples marked `"required": false` don't fail the run;
-- calls `GET /api/v3/system/status` on Radarr and Sonarr and `GET /api/v1/system/status` on Lidarr. The
-  *arr client is read-only in selftest mode and refuses any other method before it reaches the network;
+- calls `GET /api/v3/system/status` on Radarr and Sonarr and `GET /api/v1/system/status` on Lidarr. For
+  Radarr and Sonarr it also checks (each a required check, named `arr:<app>:<check>`): `rootfolder` (at least
+  one), `qualityprofile` (at least one), `language` (the configured import language, default
+  `Spanish (Latino)`, exists by name) and `manualimport`: it writes one tiny file named like a real release
+  into `<run dir>/manualimport-<app>/` and asserts that `GET /manualimport?folder=…` lists and parses it
+  (nothing is imported). The *arr client is read-only in selftest mode and refuses any other method before
+  it reaches the network;
 - deletes its run dir and prints `{ok, version, commit, run_id, checks: [{name, ok, detail, seconds, required}]}`.
 
 It exits 0 only when every required check passed. The PR is ready once the live check returns

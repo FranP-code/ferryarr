@@ -1,0 +1,99 @@
+[
+ {
+  "seriesId": 1,
+  "seasonNumber": 1,
+  "relativePath": "Season 1/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+  "path": "/data/tv/Superman (1941)/Season 1/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+  "size": 134691,
+  "dateAdded": "2026-12-10T19:08:47Z",
+  "releaseGroup": "FERRY",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "web",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "singleEpisode",
+  "qualityCutoffNotMet": false,
+  "id": 1
+ },
+ {
+  "seriesId": 1,
+  "seasonNumber": 1,
+  "relativePath": "Season 1/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+  "path": "/data/tv/Superman (1941)/Season 1/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+  "size": 134691,
+  "dateAdded": "2026-12-10T19:08:47Z",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "singleEpisode",
+  "qualityCutoffNotMet": false,
+  "id": 2
+ },
+ {
+  "seriesId": 1,
+  "seasonNumber": 1,
+  "relativePath": "Season 1/Superman Capitulo 3 Latino.mkv",
+  "path": "/data/tv/Superman (1941)/Season 1/Superman Capitulo 3 Latino.mkv",
+  "size": 134691,
+  "dateAdded": "2026-12-10T19:12:19Z",
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "singleEpisode",
+  "qualityCutoffNotMet": false,
+  "id": 3
+ }
+]

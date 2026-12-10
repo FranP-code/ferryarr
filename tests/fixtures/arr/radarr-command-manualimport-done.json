@@ -1,0 +1,56 @@
+{
+ "name": "ManualImport",
+ "commandName": "Manual Import",
+ "message": "Manually imported 1 files",
+ "body": {
+  "files": [
+   {
+    "path": "/data/downloads/ferryarr/1-big-buck-bunny/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+    "quality": {
+     "quality": {
+      "id": 5,
+      "name": "WEBDL-720p",
+      "source": "webdl",
+      "resolution": 720,
+      "modifier": "none"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "languages": [
+     {
+      "id": 37,
+      "name": "Spanish (Latino)"
+     }
+    ],
+    "releaseGroup": "FERRY",
+    "indexerFlags": 0,
+    "movieId": 1
+   }
+  ],
+  "sendUpdatesToClient": true,
+  "requiresDiskAccess": true,
+  "importMode": "move",
+  "updateScheduledTask": true,
+  "isExclusive": false,
+  "isTypeExclusive": false,
+  "isLongRunning": false,
+  "name": "ManualImport",
+  "trigger": "manual",
+  "suppressMessages": false
+ },
+ "priority": "high",
+ "status": "completed",
+ "result": "successful",
+ "queued": "2026-12-10T19:08:34Z",
+ "started": "2026-12-10T19:08:34Z",
+ "duration": "00:00:00.1572848",
+ "trigger": "manual",
+ "stateChangeTime": "2026-12-10T19:08:34Z",
+ "sendUpdatesToClient": true,
+ "updateScheduledTask": true,
+ "id": 12
+}

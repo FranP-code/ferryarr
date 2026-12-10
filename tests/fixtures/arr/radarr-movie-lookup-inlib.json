@@ -1,0 +1,60 @@
+[
+ {
+  "title": "Big Buck Bunny",
+  "status": "released",
+  "year": 2008,
+  "path": "/data/movies/Big Buck Bunny (2008)",
+  "qualityProfileId": 1,
+  "movieFileId": 2,
+  "monitored": true,
+  "minimumAvailability": "released",
+  "isAvailable": true,
+  "tmdbId": 10378,
+  "folder": "Big Buck Bunny (2008)",
+  "movieFile": {
+   "movieId": 1,
+   "relativePath": "Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+   "path": "/data/movies/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+   "size": 899421,
+   "dateAdded": "2026-12-10T19:12:17Z",
+   "edition": "",
+   "languages": [
+    {
+     "id": 37,
+     "name": "Spanish (Latino)"
+    }
+   ],
+   "quality": {
+    "quality": {
+     "id": 20,
+     "name": "Bluray-480p",
+     "source": "bluray",
+     "resolution": 480,
+     "modifier": "none"
+    },
+    "revision": {
+     "version": 1,
+     "real": 0,
+     "isRepack": false
+    }
+   },
+   "indexerFlags": 0,
+   "originalFilePath": "5-fresh/Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+   "qualityCutoffNotMet": false,
+   "id": 2
+  },
+  "id": 1
+ },
+ {
+  "title": "Big Buck Bunny",
+  "status": "announced",
+  "year": 0,
+  "qualityProfileId": 0,
+  "movieFileId": 0,
+  "monitored": false,
+  "minimumAvailability": "tba",
+  "isAvailable": true,
+  "tmdbId": 1627969,
+  "folder": "Big Buck Bunny ()"
+ }
+]

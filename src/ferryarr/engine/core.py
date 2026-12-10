@@ -29,6 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from ferryarr.archives import Extractor, SetResult, find_sets
+from ferryarr.arr.service import ArrService
 from ferryarr.config import Settings
 from ferryarr.db.models import (
     ACTIVE_FILE_STATES,
@@ -127,12 +128,17 @@ class Engine:
         registry: Registry,
         bus: EventBus,
         store: SettingsStore,
+        arr: ArrService | None = None,
     ) -> None:
+        from ferryarr.engine.imports import ImportManager
+
         self.settings = settings
         self.sessions = sessions
         self.registry = registry
         self.bus = bus
         self.store = store
+        self.arr = arr or ArrService(settings, get_setting=store.get)
+        self.imports = ImportManager(self)
         self.limiter = RateLimiter(store.get("speed_limit"))
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._task_hosts: dict[int, str] = {}
@@ -167,7 +173,12 @@ class Engine:
             self._main.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._main
-        tasks = list(self._tasks.values()) + list(self._link_tasks.values()) + list(self._post_tasks.values())
+        tasks = (
+            list(self._tasks.values())
+            + list(self._link_tasks.values())
+            + list(self._post_tasks.values())
+            + self.imports.all_tasks()
+        )
         for fid in list(self._tasks):
             self._stop_state[fid] = FileState.queued
         for t in tasks:
@@ -192,6 +203,7 @@ class Engine:
                 s.add(
                     Event(kind="engine.recovered", message=f"{len(interrupted)} interrupted file(s) requeued")
                 )
+        self.imports.recover()
         self._refresh_all_packages()
 
     def wake(self) -> None:
@@ -253,6 +265,9 @@ class Engine:
             for pid in s.scalars(select(Package.id).where(Package.post_state == PostState.pending)):
                 if pid not in self._post_tasks:
                     self._post_tasks[pid] = asyncio.create_task(self._postprocess(pid), name=f"post-{pid}")
+
+            # Packages with a target, downloaded and extracted: scan and import (M3).
+            self.imports.schedule(s)
 
             if self.queue_paused:
                 return
@@ -746,6 +761,7 @@ class Engine:
                 return
             pkg.post_state = state
             pkg.post_detail = detail
+            queued_import = self.imports.on_post_done(pkg)
             if state not in (PostState.pending, PostState.extracting):
                 level = "info" if state in (PostState.extracted, PostState.skipped) else "error"
                 bad = [a for a in detail.get("archives", []) if a.get("state") != "extracted"]
@@ -760,6 +776,8 @@ class Engine:
                     )
                 )
         self._emit_package(package_id)
+        if queued_import:
+            self.wake()
 
     async def reextract(self, package_id: int) -> None:
         """Run extraction again (after adding a password, for example)."""
@@ -956,6 +974,7 @@ class Engine:
         excluded: dict[str, list[str]] | None = None,
         start: bool = True,
         options: dict[str, Any] | None = None,
+        target: dict[str, Any] | None = None,
     ) -> int:
         if not urls:
             raise ValueError("no links")
@@ -979,6 +998,10 @@ class Engine:
             pkg = Package(
                 name=name, slug=slugify(name), priority=prio + 1, paused=not start, options=options or {}
             )
+            if target:
+                pkg.target_app = target["app"]
+                pkg.target_id = int(target["id"])
+                pkg.target_title = target.get("title")
             s.add(pkg)
             s.flush()
             for i, url in enumerate(urls):
@@ -1142,6 +1165,7 @@ class Engine:
             pkg = s.get(Package, package_id)
             if pkg is not None:
                 pkg.paused = True  # stop the scheduler from picking it up while we cancel
+        await self.imports.cancel(package_id)
         tasks = self._cancel_files(ids, FileState.queued)
         for lid in link_ids:
             lt = self._link_tasks.get(lid)
@@ -1317,6 +1341,22 @@ def derive_status(pkg: Package) -> PackageStatus:
     return PackageStatus.failed
 
 
+def import_summary(pkg: Package) -> dict[str, Any] | None:
+    d = pkg.import_detail or {}
+    if not d:
+        return None
+    files = [f for f in d.get("files") or [] if not f.get("excluded")]
+    return {
+        "files": len(files),
+        "imported": sum(1 for f in files if f.get("state") == "imported"),
+        "failed": sum(1 for f in files if f.get("state") == "failed"),
+        "reasons": d.get("review_reasons") or [],
+        "error": d.get("error"),
+        "needs_replace_confirmation": bool(d.get("existing_file")) and not d.get("replace_existing"),
+        "cleaned": d.get("cleaned"),
+    }
+
+
 def file_view(f: File, engine: Engine | None = None) -> dict[str, Any]:
     live = engine.live(f.id) if engine else None
     retry_in = None
@@ -1373,6 +1413,7 @@ def package_summary(pkg: Package, engine: Engine | None = None) -> dict[str, Any
         "post_state": pkg.post_state.value,
         "post_detail": pkg.post_detail or {},
         "import_state": pkg.import_state.value,
+        "import_summary": import_summary(pkg),
         "size": size,
         "bytes_done": done,
         "speed": speed,

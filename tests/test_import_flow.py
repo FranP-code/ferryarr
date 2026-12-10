@@ -1,0 +1,429 @@
+"""M3 end to end in-process: a package with a target downloads from the fake host, then imports into the
+fake *arr (recorded Radarr 6.4 / Sonarr 4.0 shapes), through the API."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from ferryarr.arr import client as client_mod
+from ferryarr.arr import importer as importer_mod
+from ferryarr.db.models import Event
+from tests.conftest import FakeHost, app_client, make_settings, wait_for
+from tests.fakearr import FakeArr
+
+MOVIE = "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv"
+EP1 = "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv"
+EP2 = "Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv"
+CAP3 = "Superman Capitulo 3 Latino.mkv"
+BONUS = "Superman bonus Latino.mkv"
+SETTLED = {"imported", "needs_review", "failed", "partial"}
+
+
+@pytest.fixture(autouse=True)
+def _fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client_mod.ArrClient, "retry_delay", 0.0)
+    monkeypatch.setattr(importer_mod, "CONFIRM_INTERVAL", 0.01)
+    real_wait = client_mod.ArrClient.wait_command
+
+    async def fast_wait(self, command_id, *, timeout=600.0, interval=1.0):  # type: ignore[no-untyped-def]
+        return await real_wait(self, command_id, timeout=timeout, interval=0.01)
+
+    monkeypatch.setattr(client_mod.ArrClient, "wait_command", fast_wait)
+
+
+class Stack:
+    def __init__(self, tmp_path: Path, fh: FakeHost) -> None:
+        self.tmp = tmp_path
+        self.fh = fh
+        self.data = tmp_path / "data"
+        self.downloads = self.data / "downloads" / "ferryarr"
+        # The *arr sees /data; ferryarr's local view is <tmp>/data (ARR_PATH_MAP translates).
+        self.radarr = FakeArr("radarr", secrets.token_hex(16), path_map=("/data", str(self.data)))
+        self.sonarr = FakeArr("sonarr", secrets.token_hex(16), path_map=("/data", str(self.data)))
+
+    def settings(self, **kw: Any) -> Any:
+        return make_settings(
+            self.tmp,
+            download_dir=self.downloads,
+            arr_path_map=f"{self.data}:/data",
+            radarr_url="http://radarr.test",
+            radarr_api_key=self.radarr.api_key,
+            sonarr_url="http://sonarr.test",
+            sonarr_api_key=self.sonarr.api_key,
+            **kw,
+        )
+
+    def url(self, name: str, size: int = 60_000) -> str:
+        from urllib.parse import quote
+
+        return self.fh.url(size, quote(name))
+
+    @asynccontextmanager
+    async def client(self, **kw: Any) -> AsyncIterator[httpx.AsyncClient]:
+        s = self.settings(**kw)
+        async with app_client(s) as c:
+            fakes = {"radarr": self.radarr, "sonarr": self.sonarr}
+            c.app.state.ferryarr.engine.arr._transport_factory = lambda app: fakes[app].transport  # type: ignore[attr-defined]
+            yield c
+
+
+@pytest.fixture
+def stack(tmp_path: Path, fh: FakeHost, monkeypatch: pytest.MonkeyPatch) -> Stack:
+    for var in [v for v in __import__("os").environ if v.startswith("FERRYARR_")]:
+        monkeypatch.delenv(var)
+    return Stack(tmp_path, fh)
+
+
+async def settle(c: httpx.AsyncClient, pid: int, states: set[str] = SETTLED, timeout: float = 30) -> dict:
+    async def check() -> dict | None:
+        p = (await c.get(f"/api/v1/packages/{pid}")).json()
+        return p if p["import_state"] in states else None
+
+    return await wait_for(check, timeout=timeout, what=f"package {pid} import in {states}")
+
+
+async def create(c: httpx.AsyncClient, name: str, links: list[str], target: dict | None, **opts: Any) -> int:
+    body: dict[str, Any] = {"name": name, "links": links, "options": opts}
+    if target:
+        body["target"] = target
+    r = await c.post("/api/v1/packages", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+# --- the happy paths ----------------------------------------------------------------------------------
+async def test_movie_package_auto_imports_with_forced_language(stack: Stack) -> None:
+    async with stack.client() as c:
+        sample = "Big.Buck.Bunny.2008.1080p.Sample.mkv"
+        pid = await create(
+            c,
+            "Big Buck Bunny",
+            [stack.url(MOVIE, 200_000), stack.url(sample, 5_000), stack.url("readme.txt", 10)],
+            {"app": "radarr", "id": 1},
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "imported", p["import_summary"]
+        assert p["target"] == {"app": "radarr", "id": 1, "title": "Big Buck Bunny (2008)"}
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+
+    # The ManualImport command: move, the forced language by its Radarr id (37), the movie, only the video.
+    (cmd,) = [x for x in stack.radarr.posted_commands if x["name"] == "ManualImport"]
+    assert cmd["importMode"] == "move"
+    (f,) = cmd["files"]
+    assert f["path"] == f"/data/downloads/ferryarr/{p['dir']}/{MOVIE}"
+    assert f["movieId"] == 1 and f["languages"] == [{"id": 37, "name": "Spanish (Latino)"}]
+    assert f["quality"]["quality"]["name"] == "WEBDL-720p"
+    # Confirmed through the *arr: the movie file exists, with the language, in the movie folder.
+    (record,) = stack.radarr.files.values()
+    assert record["languages"] == [{"id": 37, "name": "Spanish (Latino)"}]
+    assert record["path"].startswith("/data/movies/Big Buck Bunny (2008)/")
+    by = {x["relative_path"]: x for x in review["files"]}
+    assert by[MOVIE]["state"] == "imported" and by[MOVIE]["imported_path"] == record["path"]
+    assert by[sample]["excluded"] and "sample" in by[sample]["exclude_reason"]
+    assert "readme.txt" not in by  # the *arr lists videos only
+    assert by[MOVIE]["rejections"] == ["Sample"]  # shown as a warning, the explicit import wins
+    # The package dir is gone; no search was ever triggered.
+    assert not (stack.downloads / p["dir"]).exists() and review["cleaned"] is True
+    assert stack.radarr.search_commands() == []
+    # Per-file result recorded on the downloaded file, and in the history.
+    movie_file = next(x for x in p["files"] if x["name"] == MOVIE)
+    assert movie_file["import_state"] == "imported"
+
+
+async def test_series_package_matches_episodes_and_imports(stack: Stack) -> None:
+    async with stack.client() as c:
+        pid = await create(
+            c,
+            "Superman",
+            [stack.url(EP1), stack.url(EP2)],
+            {"app": "sonarr", "id": 1},
+            language="Spanish (Latino)",
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "imported", p["import_summary"]
+        history = (await c.get(f"/api/v1/history?package_id={pid}")).json()["items"]
+    (cmd,) = stack.sonarr.posted_commands
+    by = {f["path"].rsplit("/", 1)[1]: f for f in cmd["files"]}
+    eps = {e["id"]: (e["seasonNumber"], e["episodeNumber"]) for e in stack.sonarr.episodes}
+    assert [eps[i] for i in by[EP1]["episodeIds"]] == [(1, 1)]
+    assert [eps[i] for i in by[EP2]["episodeIds"]] == [(1, 2)]
+    assert all(f["languages"] == [{"id": 34, "name": "Spanish (Latino)"}] for f in cmd["files"])  # Sonarr: 34
+    assert all(f["seriesId"] == 1 for f in cmd["files"])
+    imported = sorted(f["relativePath"] for f in stack.sonarr.files.values())
+    assert imported == [f"Season 1/{EP2}", f"Season 1/{EP1}"]
+    assert not (stack.downloads / p["dir"]).exists()
+    done = next(e for e in history if e["kind"] == "package.import.imported")
+    assert "2 file(s) imported into sonarr: Superman (1941)" in done["message"]
+    assert {f["state"] for f in done["data"]["files"]} == {"imported"}
+
+
+async def test_our_own_parse_fills_in_episodes_the_arr_missed(stack: Stack) -> None:
+    """The *arr parses "Capitulo 3" and "- 04 -" as Unknown Series: our parse matches them (absolute)."""
+    async with stack.client() as c:
+        pid = await create(
+            c,
+            "Superman caps",
+            [stack.url(CAP3), stack.url("Superman - 04 - Latino.mkv")],
+            {"app": "sonarr", "id": 1},
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "imported", p["import_summary"]
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+    by = {f["relative_path"]: f for f in review["files"]}
+    assert by[CAP3]["episode_source"] == "Capitulo N" and by[CAP3]["rejections"] == ["Unknown Series"]
+    assert [(e["season"], e["episode"]) for e in by[CAP3]["episodes"]] == [(1, 3)]
+    assert by["Superman - 04 - Latino.mkv"]["episode_source"] == "absolute"
+
+
+# --- review ---------------------------------------------------------------------------------------------
+async def test_unmatched_episode_goes_to_review_then_imports(stack: Stack) -> None:
+    async with stack.client() as c:
+        pid = await create(
+            c, "Superman review", [stack.url(EP1), stack.url(BONUS)], {"app": "sonarr", "id": 1}
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "needs_review"
+        assert p["import_summary"]["reasons"] == [f"{BONUS}: no episode match"]
+        assert stack.sonarr.posted_commands == []  # partial match: nothing imported automatically
+
+        queue = (await c.get("/api/v1/review")).json()["items"]
+        assert [x["id"] for x in queue] == [pid]
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+        by = {f["relative_path"]: f for f in review["files"]}
+        assert by[BONUS]["episodes"] == [] and by[BONUS]["rejections"] == ["Unknown Series"]
+        assert by[EP1]["episode_source"] == "arr" and by[EP1]["quality_name"] == "WEBDL-720p"
+        assert by[BONUS]["size"] == 60_000 and by[BONUS]["languages"][0]["name"] == "Spanish (Latino)"
+        assert review["problems"] == [f"{BONUS}: no episode match"]
+
+        # Import is refused while a file has no episode.
+        r = await c.post(f"/api/v1/packages/{pid}/import")
+        assert r.status_code == 409 and "no episode match" in r.json()["detail"]
+
+        # Set the episode (S01E05) and a quality, then import.
+        ep5 = next(e for e in review["series_episodes"] if (e["season"], e["episode"]) == (1, 5))
+        r = await c.patch(
+            f"/api/v1/packages/{pid}/review",
+            json={
+                "files": [{"path": by[BONUS]["path"], "episode_ids": [ep5["id"]], "quality": "WEBDL-1080p"}]
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["problems"] == []
+        r = await c.post(f"/api/v1/packages/{pid}/import")
+        assert r.status_code == 200, r.text
+        p = await settle(c, pid, {"imported", "failed", "partial"})
+        assert p["import_state"] == "imported", p["import_summary"]
+    (cmd,) = stack.sonarr.posted_commands
+    bonus = next(f for f in cmd["files"] if f["path"].endswith(BONUS))
+    assert bonus["episodeIds"] == [ep5["id"]] and bonus["quality"]["quality"]["name"] == "WEBDL-1080p"
+    assert any(f["relativePath"] == f"Season 1/{BONUS}" for f in stack.sonarr.files.values())
+
+
+async def test_review_exclude_language_and_auto_import_off(stack: Stack) -> None:
+    async with stack.client() as c:
+        pid = await create(
+            c,
+            "Superman manual",
+            [stack.url(EP1), stack.url(EP2)],
+            {"app": "sonarr", "id": 1},
+            auto_import=False,
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "needs_review" and p["import_summary"]["reasons"] == [
+            "auto-import is off"
+        ]
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+        ep2 = next(f for f in review["files"] if f["relative_path"] == EP2)
+        ep1 = next(f for f in review["files"] if f["relative_path"] == EP1)
+        r = await c.patch(
+            f"/api/v1/packages/{pid}/review",
+            json={
+                "files": [
+                    {"path": ep2["path"], "excluded": True},
+                    {"path": ep1["path"], "language": "English"},
+                ]
+            },
+        )
+        assert r.status_code == 200, r.text
+        bad = await c.patch(
+            f"/api/v1/packages/{pid}/review", json={"files": [{"path": ep1["path"], "language": "Klingon"}]}
+        )
+        assert bad.status_code == 422 and "unknown language 'Klingon'" in bad.json()["detail"]
+        assert (await c.post(f"/api/v1/packages/{pid}/import")).status_code == 200
+        p = await settle(c, pid, {"imported", "failed", "partial"})
+        assert p["import_state"] == "imported"
+    (cmd,) = stack.sonarr.posted_commands
+    (only,) = cmd["files"]
+    assert only["path"].endswith(EP1) and only["languages"] == [{"id": 1, "name": "English"}]
+    # The excluded file stays; the dir is still cleaned because everything included was imported.
+    assert not (stack.downloads / p["dir"]).exists()
+
+
+async def test_existing_movie_file_needs_explicit_replace(stack: Stack) -> None:
+    stack.radarr.give_movie_file(1, quality="Bluray-1080p")
+    async with stack.client() as c:
+        pid = await create(c, "BBB again", [stack.url(MOVIE)], {"app": "radarr", "id": 1})
+        p = await settle(c, pid)
+        assert p["import_state"] == "needs_review"
+        assert p["import_summary"]["needs_replace_confirmation"] is True
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+        assert review["needs_replace_confirmation"] is True
+        assert review["existing_file"]["quality"] == "Bluray-1080p"
+        assert review["existing_file"]["languages"] == ["Spanish (Latino)"]
+        assert "the movie already has a file: confirm the replacement" in review["problems"]
+        assert "Not an upgrade for existing movie file." in review["files"][0]["rejections"]
+        assert stack.radarr.posted_commands == []
+
+        r = await c.post(f"/api/v1/packages/{pid}/import")
+        assert r.status_code == 409 and "confirm the replacement" in r.json()["detail"]
+        assert stack.radarr.posted_commands == []
+
+        r = await c.post(f"/api/v1/packages/{pid}/import", json={"replace_existing": True})
+        assert r.status_code == 200, r.text
+        p = await settle(c, pid, {"imported", "failed", "partial"})
+        assert p["import_state"] == "imported"
+    (record,) = stack.radarr.files.values()  # the old file was replaced
+    assert record["path"].endswith(MOVIE)
+
+
+async def test_import_failure_is_recorded_per_file(stack: Stack) -> None:
+    stack.sonarr.fail_import = "System.IO.IOException: disk full"
+    async with stack.client() as c:
+        pid = await create(c, "Superman fail", [stack.url(EP1)], {"app": "sonarr", "id": 1})
+        p = await settle(c, pid)
+        assert p["import_state"] == "failed"
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+        assert review["command"]["status"] == "failed"
+        (f,) = [x for x in review["files"] if not x["excluded"]]
+        assert f["state"] == "failed" and "disk full" in f["error"]
+        assert (stack.downloads / p["dir"] / EP1).exists()  # nothing deleted on failure
+        # Retry from review after the *arr is fixed.
+        stack.sonarr.fail_import = None
+        assert (await c.post(f"/api/v1/packages/{pid}/import")).status_code == 200
+        p = await settle(c, pid, {"imported", "partial"})
+        assert p["import_state"] == "imported"
+
+
+async def test_unknown_language_fails_with_a_clear_error(stack: Stack) -> None:
+    async with stack.client() as c:
+        pid = await create(
+            c, "Superman klingon", [stack.url(EP1)], {"app": "sonarr", "id": 1}, language="Klingon"
+        )
+        p = await settle(c, pid)
+        assert p["import_state"] == "failed"
+        assert "unknown language 'Klingon'" in p["import_summary"]["error"]
+        assert "Spanish (Latino)" in p["import_summary"]["error"]
+    assert stack.sonarr.posted_commands == []
+
+
+# --- targets --------------------------------------------------------------------------------------------
+async def test_assign_target_after_download_then_import(stack: Stack) -> None:
+    async with stack.client() as c:
+        pid = await create(c, "No target yet", [stack.url(MOVIE)], None)
+
+        async def downloaded() -> dict | None:
+            p = (await c.get(f"/api/v1/packages/{pid}")).json()
+            return p if p["status"] == "done" and p["post_state"] == "skipped" else None
+
+        p = await wait_for(downloaded, what="download-only package done")
+        assert p["import_state"] == "none" and p["target"] is None
+        # Change the target twice: the last one wins.
+        r = await c.put(f"/api/v1/packages/{pid}/target", json={"app": "sonarr", "id": 1})
+        assert r.status_code == 200
+        r = await c.put(f"/api/v1/packages/{pid}/target", json={"app": "radarr", "id": 1})
+        assert r.json()["target"]["title"] == "Big Buck Bunny (2008)"
+        p = await settle(c, pid)
+        assert p["import_state"] == "imported"
+        # Once imported the target is frozen.
+        r = await c.put(f"/api/v1/packages/{pid}/target", json={"app": None})
+        assert r.status_code == 409
+
+
+async def test_target_endpoints_search_lookup_add(stack: Stack) -> None:
+    stack.radarr = FakeArr(
+        "radarr", stack.radarr.api_key, empty_library=True, path_map=("/data", str(stack.data))
+    )
+    stack.sonarr = FakeArr(
+        "sonarr", stack.sonarr.api_key, empty_library=True, path_map=("/data", str(stack.data))
+    )
+    async with stack.client(default_quality_profile="HD-1080p") as c:
+        assert (await c.get("/api/v1/targets/radarr/library")).json()["items"] == []
+        found = (await c.get("/api/v1/targets/radarr/lookup", params={"term": "tmdb:10378"})).json()["items"]
+        assert found[0]["title"] == "Big Buck Bunny" and found[0]["in_library"] is False
+        opts = (await c.get("/api/v1/targets/sonarr/options")).json()
+        assert opts["root_folders"] == [{"id": 1, "path": "/data/tv"}]
+        assert "Spanish (Latino)" in [x["name"] for x in opts["languages"]]
+        assert opts["defaults"]["language"] == "Spanish (Latino)"
+
+        r = await c.post("/api/v1/targets/radarr", json={"tmdb_id": 10378})
+        assert r.status_code == 201 and r.json()["added"] is True
+        movie = r.json()["item"]
+        r = await c.post("/api/v1/targets/sonarr", json={"tvdb_id": 102621, "root_folder": "/data/tv"})
+        series = r.json()["item"]
+        assert series["title"] == "Superman (1941)"
+        lib = (await c.get("/api/v1/targets/radarr/library", params={"q": "bunny"})).json()["items"]
+        assert [m["id"] for m in lib] == [movie["id"]]
+        bad = await c.post("/api/v1/targets/radarr", json={"tmdb_id": 10378, "root_folder": "/nope"})
+        assert bad.status_code == 422
+        missing = await c.post(
+            "/api/v1/packages", json={"links": [stack.url(MOVIE)], "target": {"app": "radarr", "id": 9999}}
+        )
+        assert missing.status_code == 404
+
+    assert stack.radarr.added[0]["addOptions"] == {"searchForMovie": False, "monitor": "movieOnly"}
+    assert stack.radarr.added[0]["qualityProfileId"] == 4  # the HD-1080p default
+    sonarr_opts = stack.sonarr.added[0]["addOptions"]
+    assert (
+        sonarr_opts["searchForMissingEpisodes"] is False
+        and sonarr_opts["searchForCutoffUnmetEpisodes"] is False
+    )
+    assert stack.radarr.search_commands() == [] and stack.sonarr.search_commands() == []
+
+
+async def test_unconfigured_arr_is_a_clear_api_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in [v for v in __import__("os").environ if v.startswith("FERRYARR_")]:
+        monkeypatch.delenv(var)
+    async with app_client(make_settings(tmp_path)) as c:
+        r = await c.get("/api/v1/targets/radarr/library")
+        assert r.status_code == 409 and "radarr is not configured" in r.json()["detail"]
+        r = await c.get("/api/v1/targets/lidarr/library")
+        assert r.status_code == 422
+
+
+async def test_restart_mid_import_confirms_instead_of_reimporting(stack: Stack) -> None:
+    """A restart while the command runs: on start the import is re-checked through the *arr."""
+    async with stack.client() as c:
+        st = c.app.state.ferryarr  # type: ignore[attr-defined]
+        pid = await create(
+            c, "Superman restart", [stack.url(EP1)], {"app": "sonarr", "id": 1}, auto_import=False
+        )
+        await settle(c, pid)
+        # Simulate an interrupted import: the command was posted and ran, ferryarr died before confirming.
+        review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
+        files = importer_mod.command_files({**review, "app": "sonarr", "target_id": 1})
+        async with st.engine.arr.client("sonarr") as arr:
+            cmd = await arr.manual_import(files)
+            await arr.wait_command(cmd["id"])
+        from ferryarr.db.models import ImportState, Package
+
+        with st.sessions.begin() as s:
+            pkg = s.get(Package, pid)
+            detail = dict(pkg.import_detail)
+            detail["command"] = {"id": cmd["id"], "status": "started"}
+            pkg.import_detail = detail
+            pkg.import_state = ImportState.importing
+    async with stack.client() as c:
+        p = await settle(c, pid, {"imported", "failed", "partial"})
+        assert p["import_state"] == "imported"
+        with c.app.state.ferryarr.sessions() as s:  # type: ignore[attr-defined]
+            kinds = [e.kind for e in s.scalars(select(Event).where(Event.package_id == pid))]
+    assert len(stack.sonarr.posted_commands) == 1  # confirmed, not imported twice
+    assert "package.import.imported" in kinds

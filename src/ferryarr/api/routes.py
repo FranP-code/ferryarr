@@ -18,12 +18,19 @@ from ferryarr.api.schemas import (
     ExtractRequest,
     FileSelect,
     HostPatch,
+    ImportRequest,
     PackageCreate,
     ReorderRequest,
     ResolveRequest,
+    ReviewPatch,
+    TargetAdd,
+    TargetAssign,
 )
 from ferryarr.app import AppState
-from ferryarr.db.models import Event, File, Package
+from ferryarr.arr.client import ArrError
+from ferryarr.arr.importer import ImportBlocked
+from ferryarr.arr.service import TargetError, target_title
+from ferryarr.db.models import Event, File, ImportState, Package
 from ferryarr.engine.core import PackageTooLarge, describe_error, package_summary
 from ferryarr.linkgrabber import extract_urls
 from ferryarr.system import system_info
@@ -66,9 +73,16 @@ async def create_package(body: PackageCreate, st: S) -> dict[str, Any]:
                 urls.append(x)
     if not urls:
         raise HTTPException(422, "no http(s) links found")
+    target: dict[str, Any] | None = None
+    if body.target:
+        try:
+            item = await st.engine.arr.item(body.target.app, body.target.id)
+        except ARR_ERRORS as exc:
+            raise _http_error(exc) from None
+        target = {"app": body.target.app, "id": body.target.id, "title": target_title(item)}
     try:
         pid = st.engine.create_package(
-            body.name, urls, excluded=body.excluded, start=body.start, options=body.options
+            body.name, urls, excluded=body.excluded, start=body.start, options=body.options, target=target
         )
     except PackageTooLarge as exc:
         raise HTTPException(
@@ -141,6 +155,126 @@ async def extract_package(package_id: int, st: S, body: ExtractRequest | None = 
     except KeyError:
         raise HTTPException(404, "package not found") from None
     return _package(st, package_id)
+
+
+# --- targets and import (M3) ----------------------------------------------------------------------------
+def _http_error(exc: Exception) -> HTTPException:
+    """Map *arr / target errors to HTTP errors carrying the *arr's message."""
+    if isinstance(exc, TargetError):
+        return HTTPException(exc.status, str(exc))
+    if isinstance(exc, ImportBlocked):
+        return HTTPException(409, str(exc))
+    if isinstance(exc, KeyError):
+        return HTTPException(404, "package not found")
+    return HTTPException(502, str(exc))
+
+
+ARR_ERRORS = (TargetError, ImportBlocked, ArrError, KeyError)
+
+
+@v1.get("/targets/{app}/library", tags=["targets"])
+async def target_library(app: str, st: S, q: str = "", refresh: bool = False) -> dict[str, Any]:
+    """Search the *arr's library (cached for a few minutes; ``refresh=true`` reloads it)."""
+    try:
+        return {"items": await st.engine.arr.search(app, q, refresh=refresh)}
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.get("/targets/{app}/lookup", tags=["targets"])
+async def target_lookup(app: str, term: str, st: S) -> dict[str, Any]:
+    """Look up something new (``/movie/lookup``, ``/series/lookup``). ``tmdb:<id>`` / ``tvdb:<id>`` work."""
+    try:
+        return {"items": await st.engine.arr.lookup(app, term)}
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.get("/targets/{app}/options", tags=["targets"])
+async def target_options(app: str, st: S) -> dict[str, Any]:
+    """Root folders, quality profiles and languages, with the configured defaults."""
+    try:
+        return await st.engine.arr.options(app)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.post("/targets/{app}", status_code=201, tags=["targets"])
+async def target_add(app: str, body: TargetAdd, st: S) -> dict[str, Any]:
+    """Add a movie or series: monitored, and never searched."""
+    try:
+        return await st.engine.arr.add(
+            app,
+            tmdb_id=body.tmdb_id,
+            tvdb_id=body.tvdb_id,
+            root_folder=body.root_folder,
+            quality_profile=body.quality_profile,
+        )
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.put("/packages/{package_id}/target", tags=["packages"])
+async def assign_target(package_id: int, body: TargetAssign, st: S) -> dict[str, Any]:
+    """Set, change or clear the target. Allowed until the import runs."""
+    try:
+        await st.engine.imports.assign_target(package_id, body.app, body.id)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+    return _package(st, package_id)
+
+
+@v1.get("/packages/{package_id}/review", tags=["packages"])
+async def get_review(package_id: int, st: S) -> dict[str, Any]:
+    """Per file: parsed movie or episodes, quality, languages, rejections, size, exclusion; plus problems
+    that block the import and the existing-file flag (Radarr)."""
+    try:
+        return st.engine.imports.review(package_id)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.patch("/packages/{package_id}/review", tags=["packages"])
+async def patch_review(package_id: int, body: ReviewPatch, st: S) -> dict[str, Any]:
+    try:
+        await st.engine.imports.update_review(package_id, body.model_dump(exclude_unset=True))
+        return st.engine.imports.review(package_id)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+
+
+@v1.post("/packages/{package_id}/import", tags=["packages"])
+async def import_package(package_id: int, st: S, body: ImportRequest | None = None) -> dict[str, Any]:
+    """Import what the review shows (409 with the reasons while something blocks it)."""
+    try:
+        await st.engine.imports.start_import(package_id, body.replace_existing if body else None)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+    return _package(st, package_id)
+
+
+@v1.post("/packages/{package_id}/rescan", tags=["packages"])
+async def rescan_package(package_id: int, st: S) -> dict[str, Any]:
+    """Scan the package dir again (keeps manual review edits) and stop at review."""
+    try:
+        await st.engine.imports.rescan(package_id)
+    except ARR_ERRORS as exc:
+        raise _http_error(exc) from None
+    return _package(st, package_id)
+
+
+@v1.get("/review", tags=["packages"])
+async def review_list(st: S) -> dict[str, Any]:
+    """Packages waiting in Needs review (and failed or partial imports)."""
+    states = (ImportState.needs_review, ImportState.failed, ImportState.partial)
+    with st.sessions() as s:
+        pkgs = s.scalars(
+            select(Package)
+            .where(Package.import_state.in_(states))
+            .options(selectinload(Package.files), selectinload(Package.links))
+            .order_by(Package.priority, Package.id)
+        ).all()
+        return {"items": [package_summary(p, st.engine) for p in pkgs]}
 
 
 @v1.post("/packages/reorder", tags=["packages"])

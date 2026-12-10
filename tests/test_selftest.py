@@ -41,6 +41,7 @@ def fake_arrs(monkeypatch: pytest.MonkeyPatch) -> dict[str, FakeArr]:
     """Route ArrClient through in-process fakes and record every request."""
     keys = {app: secrets.token_hex(16) for app in ("radarr", "sonarr", "lidarr")}
     fakes = {app: FakeArr(app, key) for app, key in keys.items()}
+    monkeypatch.setattr(client_mod.ArrClient, "retry_delay", 0.0)
     real_init = client_mod.ArrClient.__init__
 
     def init(self, app, base_url, api_key, **kw):  # type: ignore[no-untyped-def]
@@ -70,8 +71,19 @@ async def test_selftest_ok(fh: FakeHost, tmp_path: Path, fake_arrs: dict[str, Fa
     assert by["sample:range"].ok
     assert not by["sample:flaky"].ok and not by["sample:flaky"].required
     assert by["download_dir"].ok
-    assert by["arr:radarr"].ok and "5.26.2.10099" in by["arr:radarr"].detail
-    assert by["arr:sonarr"].ok and by["arr:lidarr"].ok
+    assert by["arr:radarr"].ok and "6.4.4" in by["arr:radarr"].detail
+    assert by["arr:sonarr"].ok and "4.0.20" in by["arr:sonarr"].detail and by["arr:lidarr"].ok
+    # M3: rootfolder, qualityprofile, language and manualimport for Radarr and Sonarr.
+    for app in ("radarr", "sonarr"):
+        for n in ("rootfolder", "qualityprofile", "language", "manualimport"):
+            c = by[f"arr:{app}:{n}"]
+            assert c.ok and c.required, (c.name, c.detail)
+        assert "Spanish (Latino)" in by[f"arr:{app}:language"].detail
+        assert "parsed Ferryarr.Selftest" in by[f"arr:{app}:manualimport"].detail
+        assert "quality WEBDL-720p" in by[f"arr:{app}:manualimport"].detail
+    assert "/data/movies" in by["arr:radarr:rootfolder"].detail
+    assert "HD-1080p" in by["arr:sonarr:qualityprofile"].detail
+    assert not any(n.startswith("arr:lidarr:") for n in by)  # Lidarr import is M5
     assert by["cleanup"].ok
     # Tools: not shipped in this test env → reported, not required.
     assert all(not c.required for n, c in by.items() if n.startswith("tool:"))
@@ -81,6 +93,34 @@ async def test_selftest_ok(fh: FakeHost, tmp_path: Path, fake_arrs: dict[str, Fa
     for fake in fake_arrs.values():
         assert fake.requests and all(r.method == "GET" for r in fake.requests)
     assert [r.url.path for r in fake_arrs["lidarr"].requests] == ["/api/v1/system/status"]
+    radarr_paths = {r.url.path for r in fake_arrs["radarr"].requests}
+    assert {"/api/v3/rootfolder", "/api/v3/qualityprofile", "/api/v3/language", "/api/v3/manualimport"} <= (
+        radarr_paths
+    )
+    scan = next(r for r in fake_arrs["sonarr"].requests if r.url.path == "/api/v3/manualimport")
+    assert scan.url.params["folder"].endswith("/manualimport-sonarr")
+    assert "seriesId" not in scan.url.params  # folder only (an id makes the *arr scan the library folder)
+
+
+async def test_selftest_unknown_language_fails(fh: FakeHost, tmp_path: Path, fake_arrs) -> None:
+    s = _arr_settings(tmp_path, fake_arrs, default_language="Klingon")
+    report = await selftest_mod.run_selftest(s, samples=write_samples(tmp_path / "s.json", fh))
+    by = {c.name: c for c in report.checks}
+    assert not report.ok
+    for app in ("radarr", "sonarr"):
+        c = by[f"arr:{app}:language"]
+        assert not c.ok and c.required and "unknown language 'Klingon'" in c.detail
+        assert "Spanish (Latino)" in c.detail  # lists what the *arr knows
+
+
+async def test_selftest_manualimport_must_see_the_file(fh: FakeHost, tmp_path: Path, fake_arrs) -> None:
+    """When the *arr can't see the download dir at the same path, the scan comes back empty: fail with a
+    hint at FERRYARR_ARR_PATH_MAP."""
+    s = _arr_settings(tmp_path, fake_arrs, arr_path_map=f"{tmp_path}:/elsewhere")
+    report = await selftest_mod.run_selftest(s, samples=write_samples(tmp_path / "s.json", fh))
+    c = next(c for c in report.checks if c.name == "arr:radarr:manualimport")
+    assert not c.ok and "ARR_PATH_MAP" in c.detail and "/elsewhere/" in c.detail
+    assert not report.ok
 
 
 async def test_selftest_arr_client_is_readonly(fh: FakeHost, tmp_path: Path, fake_arrs, monkeypatch) -> None:
@@ -88,15 +128,16 @@ async def test_selftest_arr_client_is_readonly(fh: FakeHost, tmp_path: Path, fak
     made: list[client_mod.ArrClient] = []
     real = client_mod.ArrClient.from_settings.__func__  # type: ignore[attr-defined]
 
-    def spy(cls, app, settings, *, readonly=False):  # type: ignore[no-untyped-def]
-        c = real(cls, app, settings, readonly=readonly)
+    def spy(cls, app, settings, *, readonly=False, transport=None):  # type: ignore[no-untyped-def]
+        c = real(cls, app, settings, readonly=readonly, transport=transport)
         made.append(c)
         return c
 
     monkeypatch.setattr(client_mod.ArrClient, "from_settings", classmethod(spy))
     s = _arr_settings(tmp_path, fake_arrs)
     await selftest_mod.run_selftest(s, samples=write_samples(tmp_path / "s.json", fh))
-    assert len(made) == 3 and all(c.readonly for c in made)
+    assert len(made) >= 3 and all(c.readonly for c in made)
+    assert {c.app for c in made} == {"radarr", "sonarr", "lidarr"}
     with pytest.raises(client_mod.ReadOnlyViolation):
         await made[0].post("/command", json={"name": "MoviesSearch"})
 
@@ -118,6 +159,8 @@ async def test_selftest_unreachable_arr_fails(fh: FakeHost, tmp_path: Path) -> N
     report = await selftest_mod.run_selftest(s, samples=write_samples(tmp_path / "s.json", fh))
     assert not report.ok
     assert not next(c for c in report.checks if c.name == "arr:radarr").ok
+    dependent = [c for c in report.checks if c.name.startswith("arr:radarr:")]
+    assert len(dependent) == 4 and all(not c.ok and "not reachable" in c.detail for c in dependent)
     skipped = next(c for c in report.checks if c.name == "arr:sonarr")
     assert skipped.ok and not skipped.required and "not configured" in skipped.detail
 

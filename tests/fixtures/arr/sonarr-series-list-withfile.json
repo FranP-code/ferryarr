@@ -1,0 +1,27 @@
+[
+ {
+  "title": "Superman (1941)",
+  "status": "ended",
+  "year": 1941,
+  "path": "/data/tv/Superman (1941)",
+  "qualityProfileId": 1,
+  "seasonFolder": true,
+  "monitored": true,
+  "tvdbId": 102621,
+  "tmdbId": 0,
+  "seriesType": "standard",
+  "rootFolderPath": "/data/tv",
+  "statistics": {
+   "seasonCount": 1,
+   "episodeFileCount": 3,
+   "episodeCount": 17,
+   "totalEpisodeCount": 22,
+   "sizeOnDisk": 404073,
+   "releaseGroups": [
+    "FERRY"
+   ],
+   "percentOfEpisodes": 17.647058823529413
+  },
+  "id": 1
+ }
+]
