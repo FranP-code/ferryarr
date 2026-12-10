@@ -35,4 +35,16 @@ Tools in the image: megatools, 7-Zip (`7zz`), yt-dlp, unrar if needed.
 - Conventional Commits. One PR per milestone. Never push to `main`. The maintainer merges.
 
 **Map.** (Each milestone keeps this section current.)
-- `docs/SPEC.md` is the spec, `docs/host-research.md` the host methods, `tests/live/sample-links.json` the public samples.
+- `docs/SPEC.md` is the spec, `docs/host-research.md` the host methods (added in M2), `tests/live/sample-links.json` the public samples.
+- `docs/configuration.md`: every `FERRYARR_*` env var (a test fails if a setting is missing there). `docs/development.md`: layout, migrations, CI jobs, live check.
+- `src/ferryarr/config.py`: pydantic-settings. `UI_SETTINGS` are DB-editable; env wins and locks them (`engine/settings_store.py`).
+- `src/ferryarr/db/`: models (packages, links, files, settings, events; target/post/import columns ready for M2/M3) and Alembic migrations in `db/migrations/versions/`, run at startup.
+- `src/ferryarr/engine/core.py`: the scheduler, file states, retries/backoff, Range resume, pause/resume, disk guard, restart recovery. `engine/events.py` feeds SSE.
+- `src/ferryarr/hosts/`: `base.py` plugin interface + typed errors, `registry.py` the plugin list (M2 inserts plugins before the generic `http.py`), `netguard.py` SSRF guard (checked at connect time), `filenames.py` RFC 6266/5987.
+- `src/ferryarr/api/routes.py`: `/api/v1/*`, `/api/system`, `/healthz`, SSE. `src/ferryarr/app.py`: app factory, SPA fallback, `URL_BASE`.
+- `src/ferryarr/arr/client.py`: *arr client, `readonly=True` refuses non-GET. M3 adds search/lookup/import here.
+- `src/ferryarr/selftest.py` + `cli.py`: `ferryarr selftest --json`. `src/ferryarr/tools.py`: tool versions (`7z`, falling back to `7zz`).
+- `web/`: React UI (`src/pages/` Queue, Add, System; `src/lib/store.ts` SSE store). `web/e2e/` Playwright smoke.
+- `tests/fakehost/server.py`: stdlib fake file host (Range on/off, Content-Disposition, 5xx, resets, throttling), used by pytest and the e2e stack. `tests/fakearr.py` + `tests/fixtures/arr/`: fake *arr.
+- `tests/e2e/`: `compose.yml` (ferryarr + fakehost; M3 adds Radarr/Sonarr), `driver.py` (API flow with a kill/restart), `run.sh` (what CI `e2e` runs).
+- `Dockerfile`: node → uv → python:3.13-slim (trixie); apt list in `APT_PACKAGES` (non-free enabled). `.github/workflows/ci.yml`: `verify`, `secrets`, `e2e`, `image`.
