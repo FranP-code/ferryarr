@@ -1,0 +1,20 @@
+[
+ {
+  "name": "Any",
+  "id": 1,
+  "upgradeAllowed": false,
+  "cutoff": 0
+ },
+ {
+  "name": "Lossless",
+  "id": 2,
+  "upgradeAllowed": false,
+  "cutoff": 1005
+ },
+ {
+  "name": "Standard",
+  "id": 3,
+  "upgradeAllowed": false,
+  "cutoff": 1002
+ }
+]

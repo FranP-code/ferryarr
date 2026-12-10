@@ -86,7 +86,7 @@ export type ImportState =
   | "partial"
   | "failed";
 
-export type ArrApp = "radarr" | "sonarr";
+export type ArrApp = "radarr" | "sonarr" | "lidarr";
 
 export interface TargetRef {
   app: ArrApp;
@@ -126,6 +126,14 @@ export interface TargetItem {
   episodes?: number | null;
   poster?: string | null;
   path?: string | null;
+  /** Lidarr: the target is an album. */
+  artist?: string | null;
+  artist_id?: number | null;
+  mb_album_id?: string | null;
+  mb_artist_id?: string | null;
+  album_type?: string | null;
+  tracks?: number | null;
+  track_files?: number | null;
 }
 
 export interface ReviewEpisode {
@@ -153,8 +161,20 @@ export interface ReviewFile {
   episodes?: ReviewEpisode[];
   episode_source?: string | null;
   episode_guess?: string | null;
+  /** Lidarr: the album tracks this file is, and how they were matched (tags, filename, arr, manual). */
+  tracks?: ReviewTrack[];
+  track_source?: string | null;
+  track_guess?: string | null;
   imported_path?: string;
   error?: string;
+}
+
+export interface ReviewTrack {
+  id: number;
+  disc: number | null;
+  number: number | null;
+  title: string | null;
+  has_file: boolean;
 }
 
 export interface ReviewPayload {
@@ -168,6 +188,10 @@ export interface ReviewPayload {
   needs_replace_confirmation: boolean;
   files: ReviewFile[];
   series_episodes: ReviewEpisode[] | null;
+  /** Lidarr: the tracks of the album's monitored release, those that already have a file, the release. */
+  album_tracks?: ReviewTrack[] | null;
+  existing_tracks?: (ReviewTrack & { file: string })[] | null;
+  release?: { id: number; title: string | null; format: string | null; track_count: number | null } | null;
   problems: string[];
   command: { status: string; message: string | null } | null;
   error: string | null;
@@ -320,11 +344,21 @@ export interface SettingsView {
 
 export interface ServerInfo {
   auth: "none" | "basic" | "form";
+  auth_username?: string | null;
   api_key_set: boolean;
+  api_key_locked?: boolean;
   url_base: string;
   download_dir: string;
   log_level: string;
   config_dir: string;
+  notifications?: { configured: boolean; on: string[]; quota_seconds: number };
+  backups?: { dir: string; keep: number };
+}
+
+export interface BackupItem {
+  name: string;
+  date: string;
+  size: number;
 }
 
 export interface TargetOptions {
@@ -332,7 +366,9 @@ export interface TargetOptions {
   quality_profiles: { id: number; name: string }[];
   languages: { id: number; name: string }[];
   qualities?: { id: number; name: string }[];
-  defaults: { root_folder: string | null; quality_profile: string | null; language: string };
+  defaults: { root_folder: string | null; quality_profile: string | null; language: string | null };
+  /** Lidarr only. */
+  metadata_profiles?: { id: number; name: string }[];
 }
 
 export interface LogLine {

@@ -321,3 +321,233 @@ describe("Target picker", () => {
     expect(screen.getByTestId("target-has-file")).toHaveTextContent("Bluray-1080p");
   });
 });
+
+describe("Lidarr (albums)", () => {
+  const owned = { id: 579, disc: 1, number: 1, title: "999,999", has_file: true };
+  const discipline = { id: 582, disc: 1, number: 4, title: "Discipline", has_file: false };
+  const slipTracks = [owned, discipline];
+  const track = {
+    ...baseFile,
+    path: "/data/downloads/ferryarr/4-nin/Pista-desconocida.mp3",
+    relative_path: "Pista-desconocida.mp3",
+    quality_name: "MP3-128",
+    languages: [],
+    parsed_languages: [],
+    rejections: ["Couldn't find similar album for [/data/downloads/ferryarr/4-nin]"],
+    episodes: undefined,
+    tracks: [],
+    track_source: null,
+    track_guess: null,
+  };
+  const albumReview = (over: Partial<ReviewPayload> = {}): ReviewPayload =>
+    review({
+      target: { app: "lidarr", id: 3, title: "Nine Inch Nails - The Slip (2008)" },
+      language: null,
+      series_episodes: null,
+      album_tracks: slipTracks,
+      existing_tracks: [],
+      release: { id: 51, title: "The Slip", format: "CD, Digital Media", track_count: 15 },
+      files: [track],
+      problems: ["Pista-desconocida.mp3: no track match"],
+      ...over,
+    });
+
+  it("picks a track for an unmatched file, with no language field", async () => {
+    let current = albumReview();
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () => current,
+      "GET http://localhost:3000/api/v1/targets/lidarr/options": () => ({
+        root_folders: [],
+        quality_profiles: [],
+        languages: [],
+        qualities: [{ id: 22, name: "MP3-128" }],
+        defaults: { root_folder: null, quality_profile: null, language: null },
+      }),
+      "PATCH http://localhost:3000/api/v1/packages/3/review": () => {
+        current = albumReview({
+          files: [{ ...track, tracks: [discipline], track_source: "manual", manual: true }],
+          problems: [],
+        });
+        return current;
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[pkg({ import_state: "needs_review" })]} />
+      </ToastProvider>,
+    );
+    const section = await screen.findByTestId("review-package");
+    expect(within(section).getByTestId("review-target")).toHaveTextContent(
+      "Album: Nine Inch Nails - The Slip (2008)",
+    );
+    expect(within(section).getByTestId("review-release")).toHaveTextContent("15 tracks");
+    expect(within(section).queryByTestId("language-select")).toBeNull();
+    expect(within(section).getByText("Not used for music")).toBeInTheDocument();
+    const select = within(section).getByTestId("track-select");
+    expect(select).toHaveTextContent("1. 999,999 (has a file)");
+    await user.selectOptions(select, "582");
+    await waitFor(() => expect(within(section).getByRole("button", { name: "Import" })).toBeEnabled());
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      files: [{ path: track.path, track_ids: [582] }],
+    });
+    expect(within(section).getByTestId("track-source")).toHaveTextContent("matched by manual");
+  });
+
+  it("asks before replacing tracks that already have a file", async () => {
+    mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () =>
+        albumReview({
+          files: [{ ...track, tracks: [owned], track_source: "tags" }],
+          existing_tracks: [{ ...owned, file: "Pista-desconocida.mp3" }],
+          needs_replace_confirmation: true,
+          problems: ["1 track(s) already have a file: confirm the replacement"],
+        }),
+    });
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[pkg({ import_state: "needs_review" })]} />
+      </ToastProvider>,
+    );
+    const box = await screen.findByTestId("replace-existing");
+    expect(box).toHaveTextContent("Replace the existing track file");
+    expect(box).toHaveTextContent("1. 999,999 (by Pista-desconocida.mp3)");
+  });
+
+  it("looks up an album and adds it by its MusicBrainz id (no search)", async () => {
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/targets/lidarr/lookup": () => ({
+        items: [
+          {
+            app: "lidarr",
+            id: null,
+            title: "The Slip",
+            year: 2008,
+            artist: "Nine Inch Nails",
+            artist_id: null,
+            mb_album_id: "5990b23f-6412-3eaf-989c-a4831f4f95f7",
+            album_type: "Album",
+            in_library: false,
+            tracks: 15,
+          },
+        ],
+      }),
+      "GET http://localhost:3000/api/v1/targets/lidarr/options": () => ({
+        root_folders: [{ id: 1, path: "/data/music" }],
+        quality_profiles: [
+          { id: 1, name: "Any" },
+          { id: 2, name: "Lossless" },
+        ],
+        metadata_profiles: [
+          { id: 1, name: "Standard" },
+          { id: 2, name: "None" },
+        ],
+        languages: [],
+        defaults: { root_folder: null, quality_profile: "Lossless", language: null },
+      }),
+      "POST http://localhost:3000/api/v1/targets/lidarr": () => ({
+        added: true,
+        item: {
+          app: "lidarr",
+          id: 52,
+          title: "The Slip",
+          year: 2008,
+          artist: "Nine Inch Nails",
+          artist_id: 6,
+          in_library: true,
+          tracks: 15,
+          track_files: 0,
+        },
+      }),
+    });
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TargetPicker value={null} onChange={onChange} initialApp="lidarr" />
+      </ToastProvider>,
+    );
+    expect(screen.getByLabelText("Search title")).toHaveAttribute(
+      "placeholder",
+      "Artist and album, or lidarr:<MusicBrainz album id>",
+    );
+    await user.type(screen.getByLabelText("Search title"), "nine inch nails slip");
+    await user.click(screen.getByRole("button", { name: "Look up new" }));
+    const row = await screen.findByTestId("target-result");
+    expect(row).toHaveTextContent("Nine Inch Nails - The Slip (2008)");
+    expect(row).toHaveTextContent("Not in the library yet");
+    await user.click(within(row).getByRole("button", { name: "Add…" }));
+    const form = await screen.findByTestId("target-add-form");
+    await waitFor(() => expect(within(form).getByLabelText("Quality profile")).toHaveValue("2"));
+    await user.selectOptions(within(form).getByLabelText("Metadata profile"), "2");
+    await user.click(within(form).getByRole("button", { name: "Add and use" }));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ app: "lidarr", id: 52, title: "Nine Inch Nails - The Slip (2008)" }),
+      ),
+    );
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      mb_album_id: "5990b23f-6412-3eaf-989c-a4831f4f95f7",
+      root_folder: "/data/music",
+      quality_profile: "2",
+      metadata_profile: "2",
+    });
+  });
+
+  it("adds an album of a known artist without asking for folders", async () => {
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/targets/lidarr/lookup": () => ({
+        items: [
+          {
+            app: "lidarr",
+            id: null,
+            title: "Broken",
+            year: 1992,
+            artist: "Nine Inch Nails",
+            artist_id: 1,
+            mb_album_id: "aaaaaaaa-0000-0000-0000-000000000001",
+            album_type: "EP",
+            in_library: false,
+          },
+        ],
+      }),
+      "GET http://localhost:3000/api/v1/targets/lidarr/options": () => ({
+        root_folders: [],
+        quality_profiles: [],
+        languages: [],
+        defaults: { root_folder: null, quality_profile: null, language: null },
+      }),
+      "POST http://localhost:3000/api/v1/targets/lidarr": () => ({
+        added: true,
+        item: {
+          app: "lidarr",
+          id: 60,
+          title: "Broken",
+          year: 1992,
+          artist: "Nine Inch Nails",
+          in_library: true,
+        },
+      }),
+    });
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TargetPicker value={null} onChange={onChange} initialApp="lidarr" />
+      </ToastProvider>,
+    );
+    await user.type(screen.getByLabelText("Search title"), "broken");
+    await user.click(screen.getByRole("button", { name: "Look up new" }));
+    const row = await screen.findByTestId("target-result");
+    expect(row).toHaveTextContent("Nine Inch Nails - Broken (1992)");
+    await user.click(within(row).getByRole("button", { name: "Add…" }));
+    const form = await screen.findByTestId("target-add-form");
+    expect(form).toHaveTextContent("The artist is already in Lidarr");
+    expect(within(form).queryByLabelText("Root folder")).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Add and use" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      mb_album_id: "aaaaaaaa-0000-0000-0000-000000000001",
+    });
+  });
+});

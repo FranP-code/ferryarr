@@ -4,8 +4,9 @@
 #   E2E_HOST              where the published ports are reachable from here (default 127.0.0.1)
 #   EXPECT_COMMIT         commit /api/system must report (optional)
 #   SKIP_PLAYWRIGHT=1     skip the UI smoke
-# M3: the stack includes the real Radarr and Sonarr (tests/e2e/compose.yml). Their API keys are generated here
-# for each run. The test videos (a few seconds, ffmpeg) are generated into a fake-host assets dir.
+# M3/M5: the stack includes the real Radarr, Sonarr and Lidarr (tests/e2e/compose.yml). Their API keys are
+# generated here for each run. The test videos and music (a few seconds, ffmpeg) are generated into a fake-host
+# assets dir.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -14,10 +15,12 @@ export FERRYARR_E2E_PORT="${FERRYARR_E2E_PORT:-28484}"
 export FAKEHOST_E2E_PORT="${FAKEHOST_E2E_PORT:-28080}"
 export RADARR_E2E_PORT="${RADARR_E2E_PORT:-27878}"
 export SONARR_E2E_PORT="${SONARR_E2E_PORT:-28989}"
+export LIDARR_E2E_PORT="${LIDARR_E2E_PORT:-28686}"
 # Fresh *arr API keys per run (32 hex chars, generated, never written to the repo).
 E2E_RADARR_API_KEY="${E2E_RADARR_API_KEY:-$(python3 -c 'import secrets; print(secrets.token_hex(16))')}"
 E2E_SONARR_API_KEY="${E2E_SONARR_API_KEY:-$(python3 -c 'import secrets; print(secrets.token_hex(16))')}"
-export E2E_RADARR_API_KEY E2E_SONARR_API_KEY
+E2E_LIDARR_API_KEY="${E2E_LIDARR_API_KEY:-$(python3 -c 'import secrets; print(secrets.token_hex(16))')}"
+export E2E_RADARR_API_KEY E2E_SONARR_API_KEY E2E_LIDARR_API_KEY
 E2E_HOST="${E2E_HOST:-127.0.0.1}"
 DC=(docker ${DOCKER_CONTEXT:+--context "$DOCKER_CONTEXT"} compose -f tests/e2e/compose.yml)
 
@@ -30,13 +33,14 @@ if [[ -z "${DOCKER_CONTEXT:-}" ]]; then
     docker run --rm -v "$E2E_STATE_DIR:/s" "${PYTHON_IMAGE:-python:3.13-slim-trixie}" sh -c 'rm -rf /s/* /s/.[!.]*' || true
     rm -rf "$E2E_STATE_DIR"
   fi
-  mkdir -p "$E2E_STATE_DIR"/{config,radarr,sonarr} "$E2E_STATE_DIR"/data/{movies,tv,downloads/ferryarr}
+  mkdir -p "$E2E_STATE_DIR"/{config,radarr,sonarr,lidarr} "$E2E_STATE_DIR"/data/{movies,tv,music,downloads/ferryarr}
   chmod -R 0777 "$E2E_STATE_DIR"
   # Fake-host assets: the test archives plus the generated test videos.
   export E2E_ASSETS_DIR="${E2E_ASSETS_DIR:-$PWD/tests/e2e/.state/assets}"
   mkdir -p "$E2E_ASSETS_DIR"
   cp tests/fixtures/archives/* "$E2E_ASSETS_DIR/" 2>/dev/null || true
   ./tests/e2e/make-media.sh "$E2E_ASSETS_DIR"
+  ./tests/e2e/make-music.sh "$E2E_ASSETS_DIR"
 fi
 
 cleanup() {
@@ -65,12 +69,19 @@ COMPOSE="${DC[*]}" E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT" \
   RADARR_PUBLIC="http://$E2E_HOST:$RADARR_E2E_PORT" SONARR_PUBLIC="http://$E2E_HOST:$SONARR_E2E_PORT" \
   uv run --frozen python -m tests.e2e.arr_driver
 
+echo "==> Lidarr import (real Lidarr)"
+COMPOSE="${DC[*]}" E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT" LIDARR_PUBLIC="http://$E2E_HOST:$LIDARR_E2E_PORT" \
+  uv run --frozen python -m tests.e2e.lidarr_driver
+
+echo "==> ops: auth modes, API key, backup/restore (own containers)"
+./tests/e2e/ops_check.sh
+
 if [[ "${SKIP_PLAYWRIGHT:-0}" != "1" ]]; then
   echo "==> Playwright UI suite"
   # The UI flows import into the real apps too; the specs check the result through the apps' API.
   (cd web && FERRYARR_E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT/" FAKEHOST_URL="http://fakehost:8080" \
     RADARR_PUBLIC="http://$E2E_HOST:$RADARR_E2E_PORT" SONARR_PUBLIC="http://$E2E_HOST:$SONARR_E2E_PORT" \
-    SCREENSHOTS_DIR="${SCREENSHOTS_DIR:-}" EXPECT_COMMIT="${EXPECT_COMMIT:-}" pnpm exec playwright test)
+    LIDARR_PUBLIC="http://$E2E_HOST:$LIDARR_E2E_PORT" SCREENSHOTS_DIR="${SCREENSHOTS_DIR:-}" EXPECT_COMMIT="${EXPECT_COMMIT:-}" pnpm exec playwright test)
 fi
 
 echo "==> selftest inside the container"
@@ -104,6 +115,11 @@ for app in ("radarr", "sonarr"):
         c = next(c for c in r["checks"] if c["name"] == f"arr:{app}{n}")
         assert c["ok"] and c["required"], c
         print("  " + c["name"] + ": " + c["detail"])
+for n in ("", ":rootfolder", ":qualityprofile", ":metadataprofile", ":manualimport"):
+    c = next(c for c in r["checks"] if c["name"] == f"arr:lidarr{n}")
+    assert c["ok"] and c["required"], c
+    print("  " + c["name"] + ": " + c["detail"])
+assert not any(c["name"] == "arr:lidarr:language" for c in r["checks"])
 assert all(c["required"] for c in r["checks"] if c["name"].startswith("tool:")), "image tools must be required"
 exp = os.environ.get("EXPECT_COMMIT")
 assert not exp or r["commit"] == exp, (r["commit"], exp)

@@ -4,7 +4,7 @@ import { Poster } from "../components/Poster";
 import { useToast } from "../components/Toasts";
 import { Button, EmptyState, PageHeader, SkeletonRows, StatusChip } from "../components/ui";
 import { api } from "../lib/api";
-import { bytes, when } from "../lib/format";
+import { bytes, targetKind, when } from "../lib/format";
 import type { HistoryFilter, HistoryItem } from "../lib/types";
 
 const FILTERS: { key: HistoryFilter; label: string }[] = [
@@ -174,8 +174,7 @@ function HistoryRow({ item, onRemove }: { item: HistoryItem; onRemove: () => voi
             {item.target && (
               <>
                 {" → "}
-                <span className="text-foam">{item.target.title}</span> in{" "}
-                {item.target.app === "radarr" ? "Radarr" : "Sonarr"}
+                <span className="text-foam">{item.target.title}</span> in {targetKind(item.target.app).label}
               </>
             )}
           </p>

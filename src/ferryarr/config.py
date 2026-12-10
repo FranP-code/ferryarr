@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     umask: str = Field(default="002", validation_alias=AliasChoices("FERRYARR_UMASK", "UMASK"))
     auth: Literal["none", "basic", "form"] = "none"
+    auth_username: str = ""
+    auth_password: SecretStr | None = None
+    # Env wins; otherwise a key is generated on first start, kept in the DB and can be regenerated in the UI.
     api_key: SecretStr | None = None
 
     # --- paths --------------------------------------------------------------------------------------
@@ -77,7 +80,16 @@ class Settings(BaseSettings):
     cleanup_after_import: bool = True
 
     # --- notifications / misc ----------------------------------------------------------------------
+    # Apprise API: POST <apprise_url>/notify/<apprise_key> (or <apprise_url> as is without a key).
     apprise_url: SecretStr | None = None
+    apprise_key: str = ""
+    apprise_username: str = ""
+    apprise_password: SecretStr | None = None
+    notify_on: str = "finished,failed,needs_review,quota"
+    notify_quota_seconds: int = Field(default=3600, ge=60)
+    # Daily SQLite online backup into <backup_dir>/ferryarr-<date>.db; keeps the newest backup_keep (0 = off).
+    backup_dir: Path | None = None
+    backup_keep: int = Field(default=7, ge=0, le=365)
     selftest_samples: Path = Path("/app/tests/live/sample-links.json")
     shipped_tools: str = ""
 
@@ -96,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def database_path(self) -> Path:
         return self.db_path or self.config_dir / "ferryarr.db"
+
+    @property
+    def backups_path(self) -> Path:
+        return self.backup_dir or self.config_dir / "backups"
 
     def arr_url(self, app: ArrApp) -> str:
         return str(getattr(self, f"{app}_url")).rstrip("/")

@@ -14,7 +14,7 @@ import { folderTree } from "./Add";
 import { HistoryPage, outcome } from "./History";
 import { HostsPage, health } from "./Hosts";
 import { moveTo, QueuePage } from "./Queue";
-import { SettingsPage } from "./Settings";
+import { bookmarkletCode, SettingsPage } from "./Settings";
 import { SystemPage } from "./System";
 
 afterEach(() => {
@@ -411,6 +411,84 @@ describe("Settings page", () => {
       }),
     );
     expect(screen.getByTestId("auth-mode")).toHaveTextContent("None");
+  });
+
+  it("shows and regenerates the API key, builds the bookmarklet, lists backups", async () => {
+    const first = crypto.randomUUID().replace(/-/g, "");
+    const second = crypto.randomUUID().replace(/-/g, "");
+    const calls = mockRoutes({
+      "GET http://localhost:3000/api/v1/settings/server": () => ({
+        auth: "form",
+        auth_username: "admin",
+        api_key_set: true,
+        api_key_locked: false,
+        url_base: "",
+        download_dir: "/data/downloads/ferryarr",
+        log_level: "info",
+        config_dir: "/config",
+        notifications: { configured: true, on: ["finished", "needs_review"], quota_seconds: 3600 },
+        backups: { dir: "/config/backups", keep: 7 },
+      }),
+      "GET http://localhost:3000/api/v1/settings/api_key": () => ({ api_key: first, locked: false }),
+      "POST http://localhost:3000/api/v1/settings/api_key/regenerate": () => ({
+        api_key: second,
+        locked: false,
+      }),
+      "GET http://localhost:3000/api/v1/settings/archive_passwords": () => ({ items: [] }),
+      "GET http://localhost:3000/api/v1/settings": () => settingsView(),
+      "GET http://localhost:3000/api/v1/system/backups": () => ({
+        dir: "/config/backups",
+        keep: 7,
+        items: [{ name: "ferryarr-2026-12-10.db", date: "2026-12-10", size: 4096 }],
+      }),
+      "POST http://localhost:3000/api/v1/notifications/test": () => ({ ok: true, error: null }),
+      "GET http://localhost:3000/api/v1/targets": () => new Response("{}", { status: 409 }),
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <SettingsPage />
+      </ToastProvider>,
+    );
+    const key = await screen.findByTestId("api-key");
+    await waitFor(() => expect(key).toHaveTextContent("•".repeat(32)));
+    expect(screen.getByTestId("auth-mode")).toHaveTextContent("Form: a login page");
+    expect(screen.getByTestId("auth-mode")).toHaveTextContent("Signed in as admin");
+    expect(screen.getByRole("link", { name: "Sign out" })).toHaveAttribute(
+      "href",
+      "http://localhost:3000/logout",
+    );
+    const authPanel = screen.getByRole("region", { name: "Security" });
+    await user.click(within(authPanel).getByRole("button", { name: "Show" }));
+    expect(key).toHaveTextContent(first);
+
+    // The bookmarklet opens this ferryarr's Add page with the tab's URL; the key only when asked.
+    const link = screen.getByTestId("bookmarklet");
+    await waitFor(() => expect(link.getAttribute("href")).toBe(bookmarkletCode("http://localhost:3000/add")));
+    expect(link.getAttribute("href")).not.toContain(first);
+    await user.click(screen.getByRole("switch", { name: "Include the API key" }));
+    await waitFor(() => expect(link.getAttribute("href")).toContain(`apikey=${first}`));
+    expect(screen.getByTestId("add-url")).toHaveTextContent("http://localhost:3000/add?links=");
+
+    await user.click(within(authPanel).getByRole("button", { name: "Regenerate" }));
+    await user.click(within(authPanel).getByRole("button", { name: "Yes, regenerate" }));
+    await waitFor(() => expect(key).toHaveTextContent(second));
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/api_key/regenerate"))).toBe(true);
+    await waitFor(() => expect(link.getAttribute("href")).toContain(`apikey=${second}`));
+
+    expect(screen.getByTestId("notify-status")).toHaveTextContent("On: finished, needs review");
+    await user.click(screen.getByRole("button", { name: "Send a test" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/notifications/test"))).toBe(true));
+    expect(await screen.findByTestId("backup-list")).toHaveTextContent("ferryarr-2026-12-10.db");
+  });
+
+  it("bookmarklet code opens the Add page with the encoded URL", () => {
+    const code = bookmarkletCode("https://ferryarr.example/add");
+    expect(code.startsWith("javascript:")).toBe(true);
+    const opened: string[] = [];
+    const fn = new Function("window", "location", "encodeURIComponent", code.slice("javascript:".length));
+    fn({ open: (u: string) => opened.push(u) }, { href: "https://mega.nz/file/a#b c" }, encodeURIComponent);
+    expect(opened).toEqual(["https://ferryarr.example/add?links=https%3A%2F%2Fmega.nz%2Ffile%2Fa%23b%20c"]);
   });
 });
 

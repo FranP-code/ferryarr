@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Configuration reference
+    url: https://github.com/franp-code/ferryarr/blob/main/docs/configuration.md
+    about: Every FERRYARR_* setting, with its default.
+  - name: README and FAQ
+    url: https://github.com/franp-code/ferryarr#faq
+    about: Quick start, compose example, supported hosts, and answers to common questions.
+  - name: "*arr import details"
+    url: https://github.com/franp-code/ferryarr/blob/main/docs/arr-import.md
+    about: How Radarr, Sonarr and Lidarr imports work, and what was verified against the real apps.

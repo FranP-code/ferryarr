@@ -383,11 +383,19 @@ async def test_server_settings_endpoint(tmp_path: Path) -> None:
         assert key not in r.text
     assert r.json() == {
         "auth": "none",
+        "auth_username": None,
         "api_key_set": True,
+        "api_key_locked": True,
         "url_base": "/ferry",
         "download_dir": str(s.download_dir),
         "log_level": "warning",
         "config_dir": str(s.config_dir),
+        "notifications": {
+            "configured": False,
+            "on": ["failed", "finished", "needs_review", "quota"],
+            "quota_seconds": 3600,
+        },
+        "backups": {"dir": str(s.config_dir / "backups"), "keep": 7},
     }
 
 

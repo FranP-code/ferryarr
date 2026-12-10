@@ -1,0 +1,49 @@
+name: Host request
+description: Ask for a new file host, or report that a supported host changed.
+labels: ["host"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ferryarr only adds hosts whose public links download without a captcha and without an account
+        (an optional account for more quota is fine). See docs/host-research.md for how hosts are verified.
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      placeholder: "examplehost.com"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request
+      options:
+        - New host
+        - A supported host stopped working
+    validations:
+      required: true
+  - type: textarea
+    id: link
+    attributes:
+      label: Public test link
+      description: |
+        A link to a small **public** file (or folder) that anyone may download: a test file, a free
+        sample, something you uploaded yourself for this. Never a private link, and nothing you don't
+        have the right to share.
+    validations:
+      required: true
+  - type: checkboxes
+    id: access
+    attributes:
+      label: What does the free download need?
+      options:
+        - label: A captcha
+        - label: An account (even a free one)
+        - label: A wait timer
+        - label: It works from a VPN or datacenter IP too
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you know about it
+      description: Quotas, speed limits, folder support, whether it resumes, how a deleted file looks.

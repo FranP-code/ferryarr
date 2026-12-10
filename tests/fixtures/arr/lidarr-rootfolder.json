@@ -1,0 +1,10 @@
+[
+ {
+  "name": "Music",
+  "path": "/data/music",
+  "defaultMetadataProfileId": 1,
+  "defaultQualityProfileId": 1,
+  "accessible": true,
+  "id": 1
+ }
+]

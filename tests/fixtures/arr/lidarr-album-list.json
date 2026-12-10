@@ -1,0 +1,435 @@
+[
+ {
+  "title": "Year Zero",
+  "disambiguation": "",
+  "artistId": 1,
+  "foreignAlbumId": "3bd76d40-7f0e-36b7-9348-91a33afee20e",
+  "monitored": false,
+  "anyReleaseOk": true,
+  "profileId": 1,
+  "duration": 3831000,
+  "albumType": "Album",
+  "secondaryTypes": [],
+  "releaseDate": "2007-04-13T00:00:00Z",
+  "mediumCount": 1,
+  "media": [
+   {
+    "mediumNumber": 1,
+    "mediumName": "",
+    "mediumFormat": "CD"
+   }
+  ],
+  "statistics": {
+   "trackFileCount": 0,
+   "trackCount": 0,
+   "totalTrackCount": 16,
+   "sizeOnDisk": 0,
+   "percentOfTracks": 0
+  },
+  "id": 2,
+  "releases": [
+   {
+    "id": 33,
+    "albumId": 2,
+    "foreignReleaseId": "6a8c3e61-3361-3bbb-9864-7d773c8342eb",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "Japan"
+    ],
+    "monitored": true
+   },
+   {
+    "id": 34,
+    "albumId": 2,
+    "foreignReleaseId": "367dcac8-5b3c-4fa6-a304-e39451cd194e",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "United Kingdom"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 35,
+    "albumId": 2,
+    "foreignReleaseId": "87c06e44-693b-36df-b4ba-4ddc521e202b",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 36,
+    "albumId": 2,
+    "foreignReleaseId": "70475afd-e9b1-4a84-abcd-5aa2e867dea8",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 37,
+    "albumId": 2,
+    "foreignReleaseId": "27280632-fa33-3801-a5b1-081ed0b65bb3",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "Australia"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 38,
+    "albumId": 2,
+    "foreignReleaseId": "a1445978-9c1b-4b2a-a1d5-209f1be4b07c",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3839000,
+    "trackCount": 16,
+    "mediumCount": 2,
+    "format": "2x12\" Vinyl",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 39,
+    "albumId": 2,
+    "foreignReleaseId": "3efd8afc-3579-4d0b-a718-94fb40293bd3",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3830889,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "Russia"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 40,
+    "albumId": 2,
+    "foreignReleaseId": "1ba5ffb0-f3ef-418f-b6f8-67b1d05d0d39",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3823075,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "Canada",
+     "Mexico",
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 41,
+    "albumId": 2,
+    "foreignReleaseId": "d8de198d-2162-4264-9cfe-926d92c4c7ad",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3829893,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [],
+    "monitored": false
+   },
+   {
+    "id": 42,
+    "albumId": 2,
+    "foreignReleaseId": "8d981772-8a1d-4025-b923-2f96baf23b5d",
+    "title": "Year Zero",
+    "status": "Promotion",
+    "duration": 3082000,
+    "trackCount": 12,
+    "mediumCount": 1,
+    "format": "CD-R",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 43,
+    "albumId": 2,
+    "foreignReleaseId": "2d0bad69-f735-484b-bc0b-2ea54c76225e",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3829893,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 44,
+    "albumId": 2,
+    "foreignReleaseId": "8067f190-dc3e-362a-8117-8a13df522b2c",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "Europe"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 45,
+    "albumId": 2,
+    "foreignReleaseId": "6a1e8a08-c3c3-4dca-8d9d-5f482101e833",
+    "title": "Year Zero",
+    "status": "Official",
+    "duration": 3831000,
+    "trackCount": 16,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   }
+  ],
+  "images": [
+   {
+    "coverType": "cover",
+    "remoteUrl": "https://images.lidarr.audio/cache/https://coverartarchive.org/release/d8de198d-2162-4264-9cfe-926d92c4c7ad/34228141965-1200.jpg"
+   }
+  ],
+  "artist": {
+   "artistName": "Nine Inch Nails",
+   "foreignArtistId": "b7ffd2af-418f-4be2-bdd1-22f8b48613da",
+   "artistType": "Group",
+   "status": "continuing",
+   "path": "/data/music/Nine Inch Nails",
+   "qualityProfileId": 1,
+   "metadataProfileId": 1,
+   "monitored": false,
+   "monitorNewItems": "none",
+   "id": 1
+  }
+ },
+ {
+  "title": "The Slip",
+  "disambiguation": "",
+  "artistId": 1,
+  "foreignAlbumId": "5990b23f-6412-3eaf-989c-a4831f4f95f7",
+  "monitored": false,
+  "anyReleaseOk": false,
+  "profileId": 1,
+  "duration": 3908558,
+  "albumType": "Album",
+  "secondaryTypes": [],
+  "releaseDate": "2008-05-05T00:00:00Z",
+  "mediumCount": 2,
+  "media": [
+   {
+    "mediumNumber": 1,
+    "mediumName": "The Slip",
+    "mediumFormat": "CD"
+   },
+   {
+    "mediumNumber": 2,
+    "mediumName": "Live From Rehearsals June 2008 (From Dvd)",
+    "mediumFormat": "Digital Media"
+   }
+  ],
+  "statistics": {
+   "trackFileCount": 4,
+   "trackCount": 4,
+   "totalTrackCount": 15,
+   "sizeOnDisk": 212509,
+   "percentOfTracks": 100
+  },
+  "id": 3,
+  "releases": [
+   {
+    "id": 46,
+    "albumId": 3,
+    "foreignReleaseId": "e292c47a-49d6-3b11-88f9-9938e77fd15b",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2631558,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "Vinyl",
+    "country": [
+     "United Kingdom"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 47,
+    "albumId": 3,
+    "foreignReleaseId": "bca982fd-ab73-3c9f-ad07-9104a4f53a32",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2631558,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "Japan"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 48,
+    "albumId": 3,
+    "foreignReleaseId": "9244e17d-5559-3836-810b-3c12999b6cfa",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2631558,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "12\" Vinyl",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 49,
+    "albumId": 3,
+    "foreignReleaseId": "6842b8f3-b108-3c13-8998-6886e3b84300",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2631558,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "CD",
+    "country": [
+     "United States"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 50,
+    "albumId": 3,
+    "foreignReleaseId": "4b8b09ca-3a77-404a-b79f-e3b8ef66e6eb",
+    "title": "The Slip (instrumental)",
+    "status": "Bootleg",
+    "duration": 2929959,
+    "trackCount": 11,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 51,
+    "albumId": 3,
+    "foreignReleaseId": "6e702b9a-74a0-4431-b7cc-bbd251ddab42",
+    "title": "The Slip",
+    "status": "Pseudo-Release",
+    "duration": 3908558,
+    "trackCount": 15,
+    "mediumCount": 2,
+    "format": "CD, Digital Media",
+    "country": [
+     "United States"
+    ],
+    "monitored": true
+   },
+   {
+    "id": 52,
+    "albumId": 3,
+    "foreignReleaseId": "34b48e96-b1fa-4f5f-a95b-95d668bd956c",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2631117,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 53,
+    "albumId": 3,
+    "foreignReleaseId": "12b57d46-a192-499e-a91f-7da66790a1c1",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2629598,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   },
+   {
+    "id": 54,
+    "albumId": 3,
+    "foreignReleaseId": "d3252f73-5a42-4ab7-b20a-4d65debd8b10",
+    "title": "The Slip",
+    "status": "Official",
+    "duration": 2618475,
+    "trackCount": 10,
+    "mediumCount": 1,
+    "format": "Digital Media",
+    "country": [
+     "[Worldwide]"
+    ],
+    "monitored": false
+   }
+  ],
+  "images": [
+   {
+    "coverType": "cover",
+    "remoteUrl": "https://images.lidarr.audio/cache/https://coverartarchive.org/release/12b57d46-a192-499e-a91f-7da66790a1c1/904812861-1200.jpg"
+   }
+  ],
+  "artist": {
+   "artistName": "Nine Inch Nails",
+   "foreignArtistId": "b7ffd2af-418f-4be2-bdd1-22f8b48613da",
+   "artistType": "Group",
+   "status": "continuing",
+   "path": "/data/music/Nine Inch Nails",
+   "qualityProfileId": 1,
+   "metadataProfileId": 1,
+   "monitored": false,
+   "monitorNewItems": "none",
+   "id": 1
+  }
+ }
+]

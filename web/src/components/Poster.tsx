@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { targetKind } from "../lib/format";
 import type { ArrApp } from "../lib/types";
 import { Icon } from "./icons";
 
@@ -34,7 +35,7 @@ export function Poster({
       className={`flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-sm border border-rope bg-hull-2 text-mist ${className}`}
       data-testid="poster-fallback"
     >
-      <Icon name={app === "radarr" ? "film" : "tv"} className="h-3.5 w-3.5" />
+      <Icon name={targetKind(app).icon} className="h-3.5 w-3.5" />
       <span className="condensed font-bold text-foam text-xs">{initials(title)}</span>
     </span>
   );

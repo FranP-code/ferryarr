@@ -13,7 +13,7 @@ import {
   Waterline,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { bytes, duration, percent, speed } from "../lib/format";
+import { bytes, duration, percent, speed, targetKind } from "../lib/format";
 import { liveSpeed, type QueueStore, useCountdown } from "../lib/store";
 import type { ArchiveResult, ExtractEvent, FileView, PackageView } from "../lib/types";
 
@@ -597,8 +597,8 @@ export function TargetLine({ pkg, onReview }: { pkg: PackageView; onReview?: () 
       data-testid="target-line"
       data-import-state={state}
     >
-      <Icon name={pkg.target.app === "radarr" ? "film" : "tv"} className="h-3.5 w-3.5 text-mist" />
-      <span className="sr-only">{pkg.target.app === "radarr" ? "Movie" : "Series"}:</span>
+      <Icon name={targetKind(pkg.target.app).icon} className="h-3.5 w-3.5 text-mist" />
+      <span className="sr-only">{targetKind(pkg.target.app).kind}:</span>
       <span className="text-foam" data-testid="target-title">
         {pkg.target.title ?? `#${pkg.target.id}`}
       </span>

@@ -1,0 +1,41 @@
+{
+ "title": "In Rainbows",
+ "disambiguation": "",
+ "artistId": 2,
+ "foreignAlbumId": "6e335887-60ba-38f0-95af-fae7774336bf",
+ "monitored": true,
+ "anyReleaseOk": true,
+ "profileId": 0,
+ "duration": 0,
+ "albumType": "Album",
+ "secondaryTypes": [],
+ "releaseDate": "2007-10-10T00:00:00Z",
+ "mediumCount": 0,
+ "media": [],
+ "id": 13,
+ "releases": [],
+ "images": [
+  {
+   "coverType": "cover",
+   "remoteUrl": "https://images.lidarr.audio/cache/https://coverartarchive.org/release/1a33443c-3fff-450f-8298-efbc65659d32/14926982777-1200.jpg"
+  }
+ ],
+ "artist": {
+  "artistName": "Radiohead",
+  "foreignArtistId": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+  "artistType": "Group",
+  "status": "continuing",
+  "path": "/data/music/Radiohead",
+  "qualityProfileId": 1,
+  "metadataProfileId": 1,
+  "monitored": false,
+  "monitorNewItems": "none",
+  "id": 2,
+  "images": [
+   {
+    "coverType": "poster",
+    "remoteUrl": "https://images.lidarr.audio/cache/https://assets.fanart.tv/fanart/radiohead-4faa76dca1bba.jpg"
+   }
+  ]
+ }
+}

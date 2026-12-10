@@ -803,6 +803,8 @@ class Engine:
             if f is None:
                 return
             f.state = state
+            if state == FileState.downloading:
+                f.quota_since = None  # bytes flow again: a later quota wait starts a new clock
             package_id = f.package_id
         self._emit_file(file_id)
         self._refresh_package(package_id)
@@ -814,7 +816,7 @@ class Engine:
                 return
             f.state, f.bytes_done, f.last_error = FileState.done, size, None
             f.size = f.size if f.size is not None else size
-            f.retry_after, f.wait_reason = None, None
+            f.retry_after, f.wait_reason, f.quota_since = None, None, None
             f.finished_at = utcnow()
             package_id = f.package_id
             s.add(Event(kind="file.done", package_id=package_id, file_id=file_id, message=f.name))
@@ -827,6 +829,7 @@ class Engine:
             if f is None:
                 return
             f.state, f.last_error, f.retry_after, f.wait_reason = state, error, None, None
+            f.quota_since = None
             f.finished_at = utcnow()
             package_id = f.package_id
             s.add(
@@ -875,6 +878,10 @@ class Engine:
             f.state = FileState.waiting
             f.retry_after = utcnow() + timedelta(seconds=seconds)
             f.wait_reason = reason
+            if reason == "quota":
+                f.quota_since = f.quota_since or utcnow()
+            else:
+                f.quota_since = None
             f.last_error = error
             package_id = f.package_id
             s.add(
@@ -1142,6 +1149,7 @@ class Engine:
             None,
         )
         f.finished_at = None
+        f.quota_since = None
 
     async def set_file_selected(self, file_id: int, selected: bool) -> None:
         with self.sessions.begin() as s:

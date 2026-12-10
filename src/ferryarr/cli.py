@@ -1,4 +1,4 @@
-"""``ferryarr`` console script: ``serve`` (default) and ``selftest``."""
+"""``ferryarr`` console script: ``serve`` (default), ``selftest``, ``backup`` and ``restore``."""
 
 from __future__ import annotations
 
@@ -59,6 +59,38 @@ def _selftest(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _backup(_args: argparse.Namespace) -> int:
+    from ferryarr.backup import BackupError, backup
+    from ferryarr.config import get_settings
+
+    settings = get_settings()
+    apply_umask(settings.umask)
+    try:
+        path = backup(settings.database_path, settings.backups_path, keep=max(settings.backup_keep, 1))
+    except BackupError as exc:
+        print(f"backup failed: {exc}", file=sys.stderr)  # noqa: T201
+        return 1
+    print(f"backed up {settings.database_path} to {path}")  # noqa: T201
+    return 0
+
+
+def _restore(args: argparse.Namespace) -> int:
+    from ferryarr.backup import BackupError, restore
+    from ferryarr.config import get_settings
+
+    settings = get_settings()
+    apply_umask(settings.umask)
+    try:
+        safety = restore(args.file, settings.database_path, settings.config_dir, settings.backups_path)
+    except BackupError as exc:
+        print(f"restore refused: {exc}", file=sys.stderr)  # noqa: T201
+        return 1
+    print(f"restored {settings.database_path} from {args.file}")  # noqa: T201
+    if safety:
+        print(f"the previous database was saved as {safety}")  # noqa: T201
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ferryarr", description="Direct-download manager for the *arr stack"
@@ -70,9 +102,16 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument(
         "--samples", type=Path, default=None, help="sample list (default: FERRYARR_SELFTEST_SAMPLES)"
     )
+    sub.add_parser("backup", help="back the database up now into the backups dir (keeps the newest N)")
+    rs = sub.add_parser("restore", help="replace the database with a backup (the server must be stopped)")
+    rs.add_argument("file", type=Path, help="a backup file, for example /config/backups/ferryarr-<date>.db")
     args = parser.parse_args(argv)
     if args.command == "selftest":
         return _selftest(args)
+    if args.command == "backup":
+        return _backup(args)
+    if args.command == "restore":
+        return _restore(args)
     return _serve(args)
 
 

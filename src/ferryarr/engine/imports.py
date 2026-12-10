@@ -148,6 +148,7 @@ class ImportManager:
             detail = dict(pkg.import_detail or {})
             files = detail.get("files") or []
             replace = bool(detail.get("replace_existing"))
+            existing = bool(detail.get("existing_file") or importer.existing_tracks(files))
             return {
                 "package_id": pkg.id,
                 "name": pkg.name,
@@ -161,9 +162,12 @@ class ImportManager:
                 "arr_folder": detail.get("arr_folder"),
                 "existing_file": detail.get("existing_file"),
                 "replace_existing": replace,
-                "needs_replace_confirmation": bool(detail.get("existing_file")) and not replace,
+                "needs_replace_confirmation": existing and not replace,
                 "files": files,
                 "series_episodes": detail.get("series_episodes"),
+                "album_tracks": detail.get("album_tracks"),
+                "existing_tracks": importer.existing_tracks(files) if files else None,
+                "release": detail.get("release"),
                 "problems": importer.problems(detail, replace_confirmed=replace) if files else [],
                 "command": detail.get("command"),
                 "error": detail.get("error"),
@@ -185,12 +189,13 @@ class ImportManager:
             raise TargetError("nothing to review yet: the package has no scan", 409)
         by_path = {f["path"]: dict(f) for f in detail["files"]}
         episodes = {e["id"]: e for e in detail.get("series_episodes") or []}
-        need_client = any(("language" in f or "quality" in f) for f in patch.get("files") or [])
+        album_tracks = {t["id"]: t for t in detail.get("album_tracks") or []}
+        need_client = any((f.get("language") or f.get("quality")) for f in patch.get("files") or [])
         langs: list[dict[str, Any]] = []
         qualities: list[dict[str, Any]] = []
         if need_client:
             async with self.engine.arr.client(app) as c:
-                langs = await c.languages()
+                langs = [] if app == "lidarr" else await c.languages()
                 qualities = await c.quality_definitions()
         for fp in patch.get("files") or []:
             f = by_path.get(fp.get("path"))
@@ -209,6 +214,18 @@ class ImportManager:
                     chosen.append(episodes[eid])
                 f["episodes"] = chosen
                 f["episode_source"] = "manual"
+            if fp.get("track_ids") is not None:
+                if app != "lidarr":
+                    raise TargetError("tracks only apply to a Lidarr target")
+                picked = []
+                for tid in fp["track_ids"]:
+                    if tid not in album_tracks:
+                        raise TargetError(f"track {tid} is not in this album's release")
+                    picked.append(album_tracks[tid])
+                f["tracks"] = picked
+                f["track_source"] = "manual"
+            if fp.get("language") and app == "lidarr":
+                raise TargetError("lidarr: music files carry no language")
             if fp.get("language"):
                 f["languages"] = [_find_language(langs, fp["language"], app)]
             if fp.get("quality"):
@@ -470,7 +487,9 @@ class ImportManager:
                 else ImportState.none
             )
             f.import_detail = {
-                k: r.get(k) for k in ("imported_path", "error", "exclude_reason", "episodes") if r.get(k)
+                k: r.get(k)
+                for k in ("imported_path", "error", "exclude_reason", "episodes", "tracks")
+                if r.get(k)
             }
 
 

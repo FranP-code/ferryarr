@@ -4,8 +4,9 @@
 - Timeouts on every call; GETs are retried on 5xx and transport errors with a short backoff. Writes are
   not retried (a POST that timed out may still have happened).
 - ``readonly=True`` (selftest mode) refuses every method but GET, before anything goes on the wire.
-- ``RadarrClient`` / ``SonarrClient`` add the typed calls M3 needs: library, lookup, add (never with a
-  search), languages, root folders, quality profiles, manual import, commands, files and history.
+- ``RadarrClient`` / ``SonarrClient`` / ``LidarrClient`` add the typed calls the import needs: library,
+  lookup, add (never with a search), languages, root folders, quality profiles, manual import, commands,
+  files and history.
 
 Verified against Radarr 6.4 and Sonarr 4.0 (recorded in ``tests/fixtures/arr``):
 
@@ -308,4 +309,92 @@ class SonarrClient(ArrClient):
         return await self.get("/history/series", seriesId=series_id)
 
 
-CLIENTS: dict[str, type[ArrClient]] = {"radarr": RadarrClient, "sonarr": SonarrClient}
+class LidarrClient(ArrClient):
+    """Lidarr v1. Verified against Lidarr 3.1.6 (recorded in ``tests/fixtures/arr/lidarr-*``):
+
+    - ``GET /manualimport?folder=…&artistId=…`` scans ``folder`` (unlike Radarr/Sonarr, the artist id doesn't
+      redirect the scan to the library folder); it only narrows the album match to that artist.
+    - The ``ManualImport`` command takes ``artistId``, ``albumId``, ``albumReleaseId`` and ``trackIds`` per
+      file and imports even files the scan rejected ("Couldn't find similar album", "Has missing tracks").
+    - Imports show up in ``/history/artist`` as ``trackFileImported`` with ``droppedPath`` / ``importedPath``.
+    - There is no per-file language for music: nothing is forced.
+    """
+
+    kind: ClassVar[str] = "album"
+
+    async def artists(self) -> list[dict[str, Any]]:
+        return await self.get("/artist")
+
+    async def artist(self, artist_id: int) -> dict[str, Any]:
+        return await self.get(f"/artist/{artist_id}")
+
+    async def albums(self, artist_id: int | None = None) -> list[dict[str, Any]]:
+        return await (self.get("/album", artistId=artist_id) if artist_id else self.get("/album"))
+
+    async def album(self, album_id: int) -> dict[str, Any]:
+        return await self.get(f"/album/{album_id}")
+
+    async def lookup(self, term: str) -> list[dict[str, Any]]:
+        """Albums (with their artist) for a search term; ``lidarr:<album MBID>`` finds one album."""
+        return await self.get("/album/lookup", term=term)
+
+    async def lookup_artist(self, term: str) -> list[dict[str, Any]]:
+        return await self.get("/artist/lookup", term=term)
+
+    async def metadata_profiles(self) -> list[dict[str, Any]]:
+        return await self.get("/metadataprofile")
+
+    async def add_album(
+        self,
+        item: dict[str, Any],
+        *,
+        root_folder: str,
+        quality_profile_id: int,
+        metadata_profile_id: int,
+    ) -> dict[str, Any]:
+        """Add one album (and its artist when it's new) from an album lookup result. Never searches: the
+        album gets ``searchForNewAlbum: false`` and a new artist ``searchForMissingAlbums: false`` with only
+        this album monitored (``monitor: none`` + ``albumsToMonitor``), verified on Lidarr 3.1."""
+        body = {k: v for k, v in item.items() if k not in ("id", "addOptions")}
+        artist = {k: v for k, v in (item.get("artist") or {}).items() if k != "addOptions"}
+        artist.update(
+            rootFolderPath=artist.get("rootFolderPath") or root_folder,
+            qualityProfileId=artist.get("qualityProfileId") or quality_profile_id,
+            metadataProfileId=artist.get("metadataProfileId") or metadata_profile_id,
+            monitored=True,
+            monitorNewItems=artist.get("monitorNewItems") if artist.get("id") else "none",
+            addOptions={
+                "monitor": "none",
+                "albumsToMonitor": [item.get("foreignAlbumId")],
+                "monitored": True,
+                "searchForMissingAlbums": False,
+            },
+        )
+        body.update(
+            monitored=True,
+            anyReleaseOk=True,
+            artist=artist,
+            addOptions={"searchForNewAlbum": False},
+        )
+        return await self.post("/album", body)
+
+    async def tracks(self, album_id: int) -> list[dict[str, Any]]:
+        return await self.get("/track", albumId=album_id)
+
+    async def track_files(self, album_id: int) -> list[dict[str, Any]]:
+        return await self.get("/trackfile", albumId=album_id)
+
+    async def history(self, artist_id: int, album_id: int | None = None) -> list[dict[str, Any]]:
+        if album_id:
+            return await self.get("/history/artist", artistId=artist_id, albumId=album_id)
+        return await self.get("/history/artist", artistId=artist_id)
+
+    async def manual_import_scan_artist(self, folder: str, artist_id: int) -> list[dict[str, Any]]:
+        return await self.get("/manualimport", folder=folder, artistId=artist_id, filterExistingFiles="false")
+
+
+CLIENTS: dict[str, type[ArrClient]] = {
+    "radarr": RadarrClient,
+    "sonarr": SonarrClient,
+    "lidarr": LidarrClient,
+}

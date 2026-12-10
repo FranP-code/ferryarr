@@ -12,6 +12,11 @@
    ``droppedPath`` (and the file record it points at). The result is recorded per file.
 6. Once everything is imported, the package dir is deleted (setting ``cleanup_after_import``).
 
+Lidarr (target = an album) differs where music does: the scan passes ``artistId`` too (Lidarr still scans
+``folder``), audio files replace videos, no language is forced, and each file gets album tracks of the
+album's monitored release, matched by its tags (mutagen), else its name (``01 - Title``, ``1-01 Title``),
+else Lidarr's own parse. Tracks that already have a file need the replace confirmation, like a movie.
+
 The review list lives in ``Package.import_detail["files"]`` (one entry per candidate) so the review API can
 edit it and the import uses exactly what the user saw.
 """
@@ -26,8 +31,19 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ferryarr.arr.client import ArrClient, ArrError, RadarrClient, SonarrClient
-from ferryarr.arr.naming import extra_reason, is_video, match_episodes, parse_episode, sample_by_size
+from ferryarr.arr.client import ArrClient, ArrError, LidarrClient, RadarrClient, SonarrClient
+from ferryarr.arr.naming import (
+    TrackGuess,
+    extra_reason,
+    is_audio,
+    is_video,
+    match_episodes,
+    match_track,
+    parse_episode,
+    parse_track_name,
+    read_track_tags,
+    sample_by_size,
+)
 
 log = logging.getLogger("ferryarr.import")
 
@@ -43,7 +59,7 @@ class ImportBlocked(Exception):
 
 @dataclass
 class Target:
-    app: str  # radarr | sonarr
+    app: str  # radarr | sonarr | lidarr (id: the movie, series or album)
     id: int
     title: str | None = None
 
@@ -75,6 +91,8 @@ async def scan(
 ) -> dict[str, Any]:
     """Scan the package dir and build the review payload. Manual edits in ``previous`` (matched by path)
     are kept: the user's explicit choice wins over a re-scan."""
+    if isinstance(client, LidarrClient):
+        return await scan_album(client, target, local_dir, previous=previous)
     lang = await client.language_by_name(language)
     arr_dir = client.arr_path(str(local_dir))
     candidates = await client.manual_import_scan(arr_dir)
@@ -200,8 +218,19 @@ def existing_movie_file(movie: dict[str, Any]) -> dict[str, Any] | None:
 
 
 async def refresh_existing_file(client: ArrClient, payload: dict[str, Any]) -> bool:
-    """Re-read the movie's current file right before an import that reuses a reviewed list. A file that
-    appeared (or changed) since the review resets the replace confirmation. True when it changed."""
+    """Re-read the movie's current file (Lidarr: the tracks' files) right before an import that reuses a
+    reviewed list. A file that appeared (or changed) since the review resets the replace confirmation.
+    True when it changed."""
+    if isinstance(client, LidarrClient):
+        current = {t["id"]: _track_view(t) for t in await client.tracks(int(payload["target_id"]))}
+        for f in payload.get("files", []):
+            f["tracks"] = [current.get(t["id"], t) for t in f.get("tracks") or []]
+        before = {t["id"] for t in payload.get("existing_tracks") or []}
+        payload["existing_tracks"] = existing_tracks(payload.get("files", []))
+        changed = {t["id"] for t in payload["existing_tracks"]} - before
+        if changed:
+            payload["replace_existing"] = False
+        return bool(changed)
     if not isinstance(client, RadarrClient):
         return False
     current = existing_movie_file(await client.movie(int(payload["target_id"])))
@@ -216,17 +245,185 @@ async def refresh_existing_file(client: ArrClient, payload: dict[str, Any]) -> b
 
 
 def _local_videos(local_dir: Path, arr_path: Any) -> list[dict[str, Any]]:
+    return _local_files(local_dir, arr_path, is_video)
+
+
+def _local_files(local_dir: Path, arr_path: Any, wanted: Callable[[str], bool]) -> list[dict[str, Any]]:
     if not local_dir.exists():
         return []
     out = []
     for p in sorted(local_dir.rglob("*")):
-        if p.is_file() and is_video(p.name):
+        if p.is_file() and wanted(p.name):
             rel = p.relative_to(local_dir).as_posix()
             out.append({"path": arr_path(str(p)), "relativePath": rel, "size": p.stat().st_size})
     return out
 
 
-MANUAL_KEYS = ("excluded", "exclude_reason", "episodes", "episode_source", "languages", "quality", "movie_id")
+def _track_view(t: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": t["id"],
+        "disc": t.get("mediumNumber"),
+        "number": t.get("absoluteTrackNumber"),
+        "title": t.get("title"),
+        "has_file": bool(t.get("hasFile")),
+    }
+
+
+def monitored_release(album: dict[str, Any]) -> dict[str, Any] | None:
+    releases = album.get("releases") or []
+    return next((r for r in releases if r.get("monitored")), releases[0] if releases else None)
+
+
+async def scan_album(
+    client: LidarrClient,
+    target: Target,
+    local_dir: Path,
+    *,
+    previous: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The Lidarr scan: ``GET /manualimport?folder=&artistId=`` plus our own track match per file."""
+    album = await client.album(target.id)
+    artist_id = int(album.get("artistId") or (album.get("artist") or {}).get("id") or 0)
+    release = monitored_release(album)
+    tracks = await client.tracks(target.id)  # the monitored release's tracks
+    arr_dir = client.arr_path(str(local_dir))
+    candidates = await client.manual_import_scan_artist(arr_dir, artist_id)
+    prev = {p["path"]: p for p in previous or []}
+    by_id = {t["id"]: t for t in tracks}
+
+    def rel_of(arr_path: str) -> str:
+        if arr_path.startswith(arr_dir.rstrip("/") + "/"):
+            return arr_path[len(arr_dir.rstrip("/")) + 1 :]
+        return PurePosixPath(arr_path).name
+
+    listed = {c["path"] for c in candidates}
+    local_audio = [
+        a
+        for a in await asyncio.to_thread(_local_files, local_dir, client.arr_path, is_audio)
+        if a["path"] not in listed
+    ]
+    files: list[dict[str, Any]] = []
+    for c in candidates:
+        rel = c.get("relativePath") or rel_of(c["path"])
+        entry: dict[str, Any] = {
+            "path": c["path"],
+            "relative_path": rel,
+            "size": int(c.get("size") or 0),
+            "quality": c.get("quality"),
+            "quality_name": _quality_name(c.get("quality")),
+            "parsed_languages": [],
+            "languages": [],
+            "rejections": [r.get("reason") for r in c.get("rejections") or [] if r.get("reason")],
+            "excluded": False,
+            "exclude_reason": None,
+            "manual": False,
+            "state": "pending",
+            "album_id": target.id,
+        }
+        if not is_audio(rel):
+            entry.update(excluded=True, exclude_reason="not an audio file")
+        if (entry["quality_name"] or "Unknown") == "Unknown":
+            entry["quality"] = None
+            entry["quality_name"] = None
+        found, source, guess = await _match_track(local_dir / rel, rel, c, target.id, tracks)
+        entry["tracks"] = [_track_view(found)] if found else []
+        entry["track_source"] = source if found else None
+        entry["track_guess"] = guess.describe() if guess else None
+        files.append(_merge_manual(entry, prev.get(c["path"])))
+
+    for a in local_audio:
+        entry = {
+            "path": a["path"],
+            "relative_path": a["relativePath"],
+            "size": a["size"],
+            "quality": None,
+            "quality_name": None,
+            "parsed_languages": [],
+            "languages": [],
+            "rejections": [f"{client.app} did not list this file"],
+            "excluded": True,
+            "exclude_reason": f"{client.app} did not list this file",
+            "manual": False,
+            "state": "skipped",
+            "album_id": target.id,
+            "tracks": [],
+            "track_source": None,
+        }
+        entry = _merge_manual(entry, prev.get(a["path"]))
+        if entry["manual"] and not entry["excluded"]:
+            entry["state"] = "pending"
+        files.append(entry)
+
+    # A manual track choice from an earlier scan keeps the track's current has_file.
+    for f in files:
+        f["tracks"] = [_track_view(by_id[t["id"]]) if t["id"] in by_id else t for t in f.get("tracks") or []]
+    return {
+        "app": client.app,
+        "target_id": target.id,
+        "artist_id": artist_id,
+        "album_release_id": (release or {}).get("id"),
+        "release": (
+            {
+                "id": release.get("id"),
+                "title": release.get("title"),
+                "format": release.get("format"),
+                "track_count": release.get("trackCount"),
+            }
+            if release
+            else None
+        ),
+        "arr_folder": arr_dir,
+        "language": None,
+        "files": files,
+        "album_tracks": [_track_view(t) for t in tracks],
+        "existing_tracks": existing_tracks(files),
+    }
+
+
+async def _match_track(
+    local: Path, rel: str, candidate: dict[str, Any], album_id: int, tracks: list[dict[str, Any]]
+) -> tuple[dict[str, Any] | None, str | None, TrackGuess | None]:
+    """Tags, then the file name, then Lidarr's own parse (mapped onto the monitored release by title and
+    number: Lidarr may have matched another release of the album)."""
+    tags = await asyncio.to_thread(read_track_tags, str(local))  # None for a missing file
+    name = parse_track_name(rel)
+    for guess in (tags, name):
+        if guess is not None:
+            found = match_track(guess, tracks)
+            if found is not None:
+                return found, guess.source, guess
+    parsed_album = (candidate.get("album") or {}).get("id")
+    for t in candidate.get("tracks") or [] if parsed_album == album_id else []:
+        guess = TrackGuess(
+            "arr", title=t.get("title"), number=t.get("absoluteTrackNumber"), disc=t.get("mediumNumber")
+        )
+        found = match_track(guess, tracks)
+        if found is not None:
+            return found, "arr", guess
+    return None, None, tags or name
+
+
+def existing_tracks(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Included files whose track already has a file: Lidarr would replace it."""
+    out = []
+    for f in files:
+        if f.get("excluded") or f.get("state") == "imported":
+            continue
+        out.extend({**t, "file": f["relative_path"]} for t in f.get("tracks") or [] if t.get("has_file"))
+    return out
+
+
+MANUAL_KEYS = (
+    "excluded",
+    "exclude_reason",
+    "episodes",
+    "episode_source",
+    "languages",
+    "quality",
+    "movie_id",
+    "tracks",
+    "track_source",
+)
 
 
 def _merge_manual(entry: dict[str, Any], prev: dict[str, Any] | None) -> dict[str, Any]:
@@ -244,11 +441,14 @@ def problems(payload: dict[str, Any], *, replace_confirmed: bool) -> list[str]:
     """Why this payload can't auto-import (empty: it can)."""
     out: list[str] = []
     included = [f for f in payload.get("files", []) if not f.get("excluded")]
+    music = payload.get("app") == "lidarr"
     if not included:
-        out.append("no video file to import")
+        out.append("no audio file to import" if music else "no video file to import")
     for f in included:
         if payload.get("app") == "sonarr" and not f.get("episodes"):
             out.append(f"{f['relative_path']}: no episode match")
+        if music and not f.get("tracks"):
+            out.append(f"{f['relative_path']}: no track match")
         if not f.get("quality"):
             out.append(f"{f['relative_path']}: no quality")
     if payload.get("app") == "radarr":
@@ -263,6 +463,17 @@ def problems(payload: dict[str, Any], *, replace_confirmed: bool) -> list[str]:
                 if e["id"] in seen:
                     out.append(f"episode {e['id']} is assigned to {seen[e['id']]} and {f['relative_path']}")
                 seen[e["id"]] = f["relative_path"]
+    if music:
+        taken: dict[int, str] = {}
+        for f in included:
+            for t in f.get("tracks") or []:
+                if t["id"] in taken:
+                    label = f"{t.get('number')}. {t.get('title')}"
+                    out.append(f"track {label} is assigned to {taken[t['id']]} and {f['relative_path']}")
+                taken[t["id"]] = f["relative_path"]
+        existing = existing_tracks(payload.get("files", []))
+        if existing and not replace_confirmed:
+            out.append(f"{len(existing)} track(s) already have a file: confirm the replacement")
     return out
 
 
@@ -275,6 +486,21 @@ def pending_files(payload: dict[str, Any]) -> list[dict[str, Any]]:
 def command_files(payload: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for f in pending_files(payload):
+        if payload["app"] == "lidarr":
+            out.append(
+                {
+                    "path": f["path"],
+                    "artistId": payload["artist_id"],
+                    "albumId": f.get("album_id") or payload["target_id"],
+                    "albumReleaseId": payload["album_release_id"],
+                    "trackIds": [t["id"] for t in f.get("tracks") or []],
+                    "quality": f["quality"],
+                    "indexerFlags": 0,
+                    # Keep the release we matched the tracks against (verified on Lidarr 3.1).
+                    "disableReleaseSwitching": True,
+                }
+            )
+            continue
         item: dict[str, Any] = {
             "path": f["path"],
             "quality": f["quality"],
@@ -346,7 +572,7 @@ async def confirm(client: ArrClient, payload: dict[str, Any]) -> None:
     wanted = {f["path"]: f for f in payload["files"] if not f.get("excluded")}
     target_id = int(payload["target_id"])
     for attempt in range(CONFIRM_ATTEMPTS):
-        imported = await _imported_paths(client, target_id)
+        imported = await _imported_paths(client, target_id, payload)
         for path, f in wanted.items():
             hit = imported.get(path)
             if hit:
@@ -371,18 +597,27 @@ async def confirm(client: ArrClient, payload: dict[str, Any]) -> None:
             )
 
 
-async def _imported_paths(client: ArrClient, target_id: int) -> dict[str, dict[str, Any]]:
+async def _imported_paths(
+    client: ArrClient, target_id: int, payload: dict[str, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    event = "downloadFolderImported"
     if isinstance(client, RadarrClient):
         history = await client.history(target_id)
         files = {f["id"]: f for f in await client.movie_files(target_id)}
     elif isinstance(client, SonarrClient):
         history = await client.history(target_id)
         files = {f["id"]: f for f in await client.episode_files(target_id)}
-    else:  # pragma: no cover - Lidarr is M5
-        raise ArrError(f"{client.app}: import is not supported yet")
+    elif isinstance(client, LidarrClient):
+        # Lidarr records a ManualImport as `trackFileImported` (verified on Lidarr 3.1).
+        event = "trackFileImported"
+        artist_id = int((payload or {}).get("artist_id") or 0)
+        history = await client.history(artist_id, target_id)
+        files = {f["id"]: f for f in await client.track_files(target_id)}
+    else:  # pragma: no cover
+        raise ArrError(f"{client.app}: import is not supported")
     out: dict[str, dict[str, Any]] = {}
     for h in history:
-        if h.get("eventType") != "downloadFolderImported":
+        if h.get("eventType") != event:
             continue
         data = h.get("data") or {}
         dropped = data.get("droppedPath")

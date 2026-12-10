@@ -201,6 +201,9 @@ class File(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     retry_after: Mapped[datetime | None] = mapped_column(default=None)
     wait_reason: Mapped[str | None] = mapped_column(String(32), default=None)  # backoff | quota | unavailable
+    # When the file started waiting on a host quota (kept across quota retries; cleared once bytes flow or the
+    # file ends). Notifications use it for "waiting on quota for more than an hour" (M5).
+    quota_since: Mapped[datetime | None] = mapped_column(default=None)
     last_error: Mapped[str | None] = mapped_column(Text, default=None)
     range_restarts: Mapped[int] = mapped_column(Integer, default=0)
 

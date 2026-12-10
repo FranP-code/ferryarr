@@ -15,7 +15,8 @@ from sqlalchemy import Engine as SAEngine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from ferryarr import logbuffer
+from ferryarr import backup, logbuffer
+from ferryarr.auth import Authenticator, AuthMiddleware
 from ferryarr.buildinfo import build_info
 from ferryarr.config import Settings, get_settings
 from ferryarr.db.session import make_engine, make_session_factory, migrate
@@ -24,6 +25,7 @@ from ferryarr.engine.events import EventBus
 from ferryarr.engine.settings_store import SettingsStore
 from ferryarr.hosts.netguard import make_client
 from ferryarr.hosts.registry import Registry, build_registry
+from ferryarr.notify import Notifier
 
 log = logging.getLogger("ferryarr")
 
@@ -37,15 +39,38 @@ class AppState:
     registry: Registry
     bus: EventBus
     engine: Engine
+    notifier: Notifier
+    auth: Authenticator
     ready: bool = False
+
+
+class ConfigError(Exception):
+    """A setting combination the server refuses to start with."""
+
+
+def check_auth_settings(settings: Settings) -> None:
+    if settings.auth != "none":
+        password = settings.auth_password.get_secret_value() if settings.auth_password else ""
+        if not settings.auth_username or not password:
+            raise ConfigError(
+                f"FERRYARR_AUTH={settings.auth} needs FERRYARR_AUTH_USERNAME and FERRYARR_AUTH_PASSWORD"
+            )
 
 
 def create_app(settings: Settings | None = None, *, start_engine: bool = True) -> FastAPI:
     settings = settings or get_settings()
     logbuffer.install(settings.log_level)
+    check_auth_settings(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Held for the server's lifetime: `ferryarr restore` refuses while it's taken.
+        with backup.server_lock(settings.config_dir):
+            async with _running(app):
+                yield
+
+    @asynccontextmanager
+    async def _running(app: FastAPI) -> AsyncIterator[AppState]:
         db = make_engine(settings.database_path)
         migrate(db)
         sessions = make_session_factory(db)
@@ -63,10 +88,24 @@ def create_app(settings: Settings | None = None, *, start_engine: bool = True) -
         )
         bus = EventBus()
         engine = Engine(settings, sessions, registry, bus, store)
-        st = AppState(settings, db, sessions, store, registry, bus, engine)
+        notifier = Notifier(settings, sessions, bus)
+        password = settings.auth_password.get_secret_value() if settings.auth_password else ""
+        auth = Authenticator(
+            settings.auth, settings.auth_username, password, store.session_secret(), store.api_key
+        )
+        store.api_key()  # generated on first start
+        st = AppState(settings, db, sessions, store, registry, bus, engine, notifier, auth)
         app.state.ferryarr = st
+        background: list[asyncio.Task[None]] = []
         if start_engine:
+            await notifier.start()  # subscribed before the engine emits anything
             await engine.start()
+            background.append(
+                asyncio.create_task(
+                    backup.daily_backups(settings.database_path, settings.backups_path, settings.backup_keep),
+                    name="daily-backup",
+                )
+            )
             # Load yt-dlp's extractor list off the event loop, so the first link-grabber match is fast.
             from ferryarr.hosts.ytdlp import _load_extractors
 
@@ -75,10 +114,14 @@ def create_app(settings: Settings | None = None, *, start_engine: bool = True) -
         st.ready = True
         log.info("ferryarr %s (%s) ready", build_info().version, build_info().commit[:12])
         try:
-            yield
+            yield st
         finally:
             st.ready = False
+            for t in background:
+                t.cancel()
+            await asyncio.gather(*background, return_exceptions=True)
             await engine.stop()
+            await notifier.stop()
             await registry.aclose()
             await client.aclose()
             db.dispose()
@@ -98,6 +141,8 @@ def create_app(settings: Settings | None = None, *, start_engine: bool = True) -
     app.include_router(v1)
     _mount_spa(app, settings)
 
+    # Starlette runs the last added middleware first: UrlBase sets root_path, then auth checks the request.
+    app.add_middleware(AuthMiddleware)
     if settings.url_base:
         app.add_middleware(UrlBaseMiddleware, base=settings.url_base)
     return app

@@ -13,10 +13,21 @@ export interface PickedTarget {
   item: TargetItem;
 }
 
-const APP_LABEL: Record<ArrApp, string> = { radarr: "Movie (Radarr)", sonarr: "Series (Sonarr)" };
+const APP_LABEL: Record<ArrApp, string> = {
+  radarr: "Movie (Radarr)",
+  sonarr: "Series (Sonarr)",
+  lidarr: "Album (Lidarr)",
+};
+const KIND: Record<ArrApp, string> = { radarr: "Movie", sonarr: "Series", lidarr: "Album" };
+const PLACEHOLDER: Record<ArrApp, string> = {
+  radarr: "Title, or tmdb:10378",
+  sonarr: "Title, or tvdb:102621",
+  lidarr: "Artist and album, or lidarr:<MusicBrainz album id>",
+};
 
-export function targetLabel(item: Pick<TargetItem, "title" | "year">): string {
-  return item.year && !item.title.includes(`(${item.year})`) ? `${item.title} (${item.year})` : item.title;
+export function targetLabel(item: Pick<TargetItem, "title" | "year"> & { artist?: string | null }): string {
+  const title = item.artist ? `${item.artist} - ${item.title}` : item.title;
+  return item.year && !title.includes(`(${item.year})`) ? `${title} (${item.year})` : title;
 }
 
 /** One line about what the *arr already has for this item. */
@@ -31,6 +42,10 @@ export function libraryNote(item: TargetItem): string {
       f?.size ? bytes(f.size) : null,
     ];
     return `Has a file: ${parts.filter(Boolean).join(", ") || "unknown quality"}`;
+  }
+  if (item.app === "lidarr") {
+    const kind = item.album_type && item.album_type !== "Album" ? `${item.album_type}, ` : "";
+    return `${kind}${item.track_files ?? 0} of ${item.tracks ?? "?"} tracks on disk`;
   }
   return `${item.episode_files ?? 0} of ${item.episodes ?? "?"} episodes on disk`;
 }
@@ -83,22 +98,27 @@ export function TargetPicker({
       setAdding(item);
       return;
     }
-    if (item.has_file) {
+    if (item.has_file && item.app === "radarr") {
       setConfirming(item);
       return;
     }
     use(item);
   };
 
-  const add = async (item: TargetItem, root: string, profile: string) => {
+  const add = async (item: TargetItem, root: string, profile: string, metadata: string) => {
     setBusy(true);
     try {
       const body =
-        app === "radarr" ? { tmdb_id: item.tmdb_id ?? undefined } : { tvdb_id: item.tvdb_id ?? undefined };
+        app === "radarr"
+          ? { tmdb_id: item.tmdb_id ?? undefined }
+          : app === "lidarr"
+            ? { mb_album_id: item.mb_album_id ?? undefined }
+            : { tvdb_id: item.tvdb_id ?? undefined };
       const r = await api.addTarget(app, {
         ...body,
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: profile } : {}),
+        ...(metadata ? { metadata_profile: metadata } : {}),
       });
       toast(
         r.added
@@ -121,9 +141,9 @@ export function TargetPicker({
       >
         <Poster src={value.item.poster} title={value.title} app={value.app} className="h-14 w-10" />
         <div className="min-w-0 flex-1">
-          <div className="text-mist text-xs">{value.app === "radarr" ? "Movie" : "Series"}</div>
+          <div className="text-mist text-xs">{KIND[value.app]}</div>
           <div className="font-semibold text-foam">{value.title}</div>
-          {value.item.has_file && (
+          {value.item.has_file && value.app === "radarr" && (
             <div className="text-haze text-xs" data-testid="target-has-file">
               Has a file{value.item.file?.quality ? ` (${value.item.file.quality})` : ""}: the import asks
               before replacing it
@@ -170,7 +190,7 @@ export function TargetPicker({
               search("library");
             }
           }}
-          placeholder="Title, or tmdb:10378 / tvdb:102621"
+          placeholder={PLACEHOLDER[app]}
           className="field min-w-0 flex-1 basis-48"
         />
         <Button onClick={() => search("library")} disabled={busy} icon="search">
@@ -197,7 +217,7 @@ export function TargetPicker({
             </li>
           )}
           {results.map((item) => {
-            const key = `${item.id ?? "new"}-${item.tmdb_id ?? item.tvdb_id ?? item.title}`;
+            const key = `${item.id ?? "new"}-${item.tmdb_id ?? item.tvdb_id ?? item.mb_album_id ?? item.title}`;
             const isAdding = adding === item;
             const isConfirming = confirming === item;
             return (
@@ -210,7 +230,9 @@ export function TargetPicker({
                   <Poster src={item.poster} title={item.title} app={item.app} className="h-14 w-10" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-foam">{targetLabel(item)}</div>
-                    <div className={`text-xs ${item.has_file ? "text-haze" : "text-mist"}`}>
+                    <div
+                      className={`text-xs ${item.has_file && item.app === "radarr" ? "text-haze" : "text-mist"}`}
+                    >
                       {libraryNote(item)}
                     </div>
                   </div>
@@ -242,7 +264,8 @@ export function TargetPicker({
                     app={app}
                     busy={busy}
                     onCancel={() => setAdding(null)}
-                    onAdd={(root, profile) => add(item, root, profile)}
+                    artistKnown={item.app === "lidarr" && Boolean(item.artist_id)}
+                    onAdd={(root, profile, metadata) => add(item, root, profile, metadata)}
                   />
                 )}
               </li>
@@ -254,23 +277,27 @@ export function TargetPicker({
   );
 }
 
-/** Root folder + quality profile for a new item, defaults preselected. */
+/** Root folder + quality profile (Lidarr: + metadata profile) for a new item, defaults preselected. An album
+ * whose artist is already in Lidarr uses the artist's own folder and profiles. */
 function AddForm({
   app,
   busy,
   onAdd,
   onCancel,
+  artistKnown = false,
 }: {
   app: ArrApp;
   busy: boolean;
-  onAdd: (root: string, profile: string) => void;
+  onAdd: (root: string, profile: string, metadata: string) => void;
   onCancel: () => void;
+  artistKnown?: boolean;
 }) {
   const uid = useId();
   const [opts, setOpts] = useState<TargetOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [root, setRoot] = useState("");
   const [profile, setProfile] = useState("");
+  const [metadata, setMetadata] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -284,6 +311,7 @@ function AddForm({
         const p =
           o.quality_profiles.find((x) => String(x.id) === want || x.name === want) ?? o.quality_profiles[0];
         setProfile(p ? String(p.id) : "");
+        setMetadata(o.metadata_profiles?.[0] ? String(o.metadata_profiles[0].id) : "");
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
@@ -297,10 +325,61 @@ function AddForm({
       data-testid="target-add-form"
       onSubmit={(e) => {
         e.preventDefault();
-        onAdd(root, profile);
+        if (artistKnown) onAdd("", "", "");
+        else onAdd(root, profile, metadata);
       }}
     >
       {error && <p className="w-full text-flare text-xs">{error}</p>}
+      {artistKnown ? (
+        <p className="mr-auto text-mist text-xs">
+          The artist is already in Lidarr: the album goes into its folder, with its profiles.
+        </p>
+      ) : (
+        <AddFields
+          uid={uid}
+          opts={opts}
+          root={root}
+          setRoot={setRoot}
+          profile={profile}
+          setProfile={setProfile}
+          metadata={metadata}
+          setMetadata={setMetadata}
+        />
+      )}
+      <Button type="submit" variant="primary" disabled={busy || (!opts && !artistKnown)}>
+        Add and use
+      </Button>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <p className="w-full text-mist text-xs">
+        Added monitored, without a search: the {KIND[app].toLowerCase()} only gets these files.
+      </p>
+    </form>
+  );
+}
+
+function AddFields({
+  uid,
+  opts,
+  root,
+  setRoot,
+  profile,
+  setProfile,
+  metadata,
+  setMetadata,
+}: {
+  uid: string;
+  opts: TargetOptions | null;
+  root: string;
+  setRoot: (v: string) => void;
+  profile: string;
+  setProfile: (v: string) => void;
+  metadata: string;
+  setMetadata: (v: string) => void;
+}) {
+  return (
+    <>
       <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
         <label htmlFor={`${uid}-root`} className="text-mist text-xs">
           Root folder
@@ -337,15 +416,25 @@ function AddForm({
           ))}
         </select>
       </div>
-      <Button type="submit" variant="primary" disabled={busy || !opts}>
-        Add and use
-      </Button>
-      <Button variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
-      <p className="w-full text-mist text-xs">
-        Added monitored, without a search: the {app === "radarr" ? "movie" : "series"} only gets these files.
-      </p>
-    </form>
+      {opts?.metadata_profiles && (
+        <div className="flex min-w-0 flex-1 basis-32 flex-col gap-1">
+          <label htmlFor={`${uid}-metadata`} className="text-mist text-xs">
+            Metadata profile
+          </label>
+          <select
+            id={`${uid}-metadata`}
+            className="field"
+            value={metadata}
+            onChange={(e) => setMetadata(e.target.value)}
+          >
+            {opts.metadata_profiles.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </>
   );
 }

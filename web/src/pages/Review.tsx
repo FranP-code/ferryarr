@@ -6,11 +6,23 @@ import { useToast } from "../components/Toasts";
 import { Button, EmptyState, PageHeader, SkeletonRows, StatusChip, Toggle } from "../components/ui";
 import { api, type ReviewFilePatch } from "../lib/api";
 import { bytes } from "../lib/format";
-import type { PackageView, ReviewEpisode, ReviewFile, ReviewPayload, TargetOptions } from "../lib/types";
+import type {
+  ArrApp,
+  PackageView,
+  ReviewEpisode,
+  ReviewFile,
+  ReviewPayload,
+  ReviewTrack,
+  TargetOptions,
+} from "../lib/types";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const epCode = (e: Pick<ReviewEpisode, "season" | "episode">) => `S${pad(e.season)}E${pad(e.episode)}`;
 const epLabel = (e: ReviewEpisode) => `${epCode(e)}${e.title ? ` ${e.title}` : ""}`;
+/** "1. Title", or "2-03. Title" on a multi-disc release. */
+export const trackLabel = (t: ReviewTrack, multiDisc = false) =>
+  `${multiDisc && t.disc ? `${t.disc}-${pad(t.number ?? 0)}` : (t.number ?? "?")}. ${t.title ?? "Untitled"}`;
+const KIND: Record<ArrApp, string> = { radarr: "Movie", sonarr: "Series", lidarr: "Album" };
 
 export const REVIEW_STATES = ["needs_review", "failed", "partial"];
 
@@ -127,18 +139,19 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
             <span className="text-foam" data-testid="review-target">
-              {review.target
-                ? `${review.target.app === "radarr" ? "Movie" : "Series"}: ${review.target.title}`
-                : "No target yet"}
+              {review.target ? `${KIND[review.target.app]}: ${review.target.title}` : "No target yet"}
             </span>
             <Button className="py-0.5" onClick={() => setChanging(!changing)} aria-expanded={changing}>
-              {review.target
-                ? review.target.app === "radarr"
-                  ? "Change movie"
-                  : "Change series"
-                : "Pick a target"}
+              {review.target ? `Change ${KIND[review.target.app].toLowerCase()}` : "Pick a target"}
             </Button>
             {review.language && <span className="text-mist">Default language: {review.language.name}</span>}
+            {review.release && (
+              <span className="text-mist" data-testid="review-release">
+                Release: {review.release.title}
+                {review.release.format ? `, ${review.release.format}` : ""}
+                {review.release.track_count ? `, ${review.release.track_count} tracks` : ""}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -149,10 +162,13 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
         </div>
       )}
 
-      {(review.error || review.existing_file || review.problems.length > 0) && (
+      {(review.error ||
+        review.existing_file ||
+        (review.existing_tracks?.length ?? 0) > 0 ||
+        review.problems.length > 0) && (
         <div className="flex flex-col gap-3 border-rope border-b px-4 py-3 sm:px-5">
           {review.error && <p className="text-flare text-sm">{review.error}</p>}
-          {review.existing_file && (
+          {(review.existing_file || (review.existing_tracks?.length ?? 0) > 0) && (
             <ReplaceConfirm
               review={review}
               busy={busy}
@@ -179,6 +195,7 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
             file={f}
             episodes={review.series_episodes}
             sonarr={review.target?.app === "sonarr"}
+            tracks={review.target?.app === "lidarr" ? (review.album_tracks ?? []) : null}
             movieTitle={review.target?.app === "radarr" ? review.target.title : null}
             options={options}
             busy={busy}
@@ -219,7 +236,8 @@ function ReplaceConfirm({
   const [checked, setChecked] = useState(review.replace_existing);
   useEffect(() => setChecked(review.replace_existing), [review.replace_existing]);
   const ex = review.existing_file;
-  if (!ex) return null;
+  const tracks = review.existing_tracks ?? [];
+  if (!ex && tracks.length === 0) return null;
   return (
     <label
       className={`flex items-start gap-3 rounded-md border px-3 py-2.5 text-sm ${
@@ -240,13 +258,25 @@ function ReplaceConfirm({
         }}
         className="mt-0.5 h-4 w-4 accent-[var(--color-buoy)]"
       />
-      <span>
-        <span className="font-medium text-foam">Replace the existing file</span>
-        <span className="block text-mist">
-          {ex.relative_path}, {ex.quality ?? "unknown quality"}, {ex.languages.join(", ") || "no language"}.
-          Radarr keeps one file per movie: the current one is deleted when this imports.
+      {ex ? (
+        <span>
+          <span className="font-medium text-foam">Replace the existing file</span>
+          <span className="block text-mist">
+            {ex.relative_path}, {ex.quality ?? "unknown quality"}, {ex.languages.join(", ") || "no language"}.
+            Radarr keeps one file per movie: the current one is deleted when this imports.
+          </span>
         </span>
-      </span>
+      ) : (
+        <span>
+          <span className="font-medium text-foam">
+            Replace the existing {tracks.length === 1 ? "track file" : `${tracks.length} track files`}
+          </span>
+          <span className="block text-mist">
+            {tracks.map((t) => `${trackLabel(t)} (by ${t.file})`).join("; ")}. Lidarr deletes the current
+            files when this imports.
+          </span>
+        </span>
+      )}
     </label>
   );
 }
@@ -255,6 +285,7 @@ function ReviewFileRow({
   file,
   episodes,
   sonarr,
+  tracks = null,
   movieTitle,
   options,
   busy,
@@ -263,6 +294,7 @@ function ReviewFileRow({
   file: ReviewFile;
   episodes: ReviewEpisode[] | null;
   sonarr: boolean;
+  tracks?: ReviewTrack[] | null;
   movieTitle: string | null;
   options: TargetOptions | null;
   busy: boolean;
@@ -325,7 +357,9 @@ function ReviewFileRow({
       )}
       {!file.excluded && !imported && (
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          {sonarr && episodes ? (
+          {tracks ? (
+            <TrackPicker file={file} tracks={tracks} busy={busy} onPatch={onPatch} />
+          ) : sonarr && episodes ? (
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-mist text-xs">Episode</span>
               <div className="flex min-w-0 gap-1.5">
@@ -426,39 +460,46 @@ function ReviewFileRow({
               </span>
             </div>
           )}
-          <div className="flex min-w-0 flex-col gap-1">
-            <label className="text-mist text-xs" htmlFor={`${uid}-lang`}>
-              Language
-            </label>
-            {langs.length > 0 ? (
-              <select
-                id={`${uid}-lang`}
-                className="field"
-                value={lang}
-                disabled={busy}
-                data-testid="language-select"
-                onChange={(e) => {
-                  setLang(e.target.value);
-                  onPatch({ language: e.target.value });
-                }}
-              >
-                {!langs.some((l) => l.name === lang) && <option value={lang}>{lang || "Unknown"}</option>}
-                {langs.map((l) => (
-                  <option key={l.id} value={l.name}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                id={`${uid}-lang`}
-                className="field"
-                value={lang}
-                onChange={(e) => setLang(e.target.value)}
-                onBlur={() => lang && lang !== file.languages[0]?.name && onPatch({ language: lang })}
-              />
-            )}
-          </div>
+          {tracks ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-mist text-xs">Language</span>
+              <span className="py-1.5 text-mist">Not used for music</span>
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-col gap-1">
+              <label className="text-mist text-xs" htmlFor={`${uid}-lang`}>
+                Language
+              </label>
+              {langs.length > 0 ? (
+                <select
+                  id={`${uid}-lang`}
+                  className="field"
+                  value={lang}
+                  disabled={busy}
+                  data-testid="language-select"
+                  onChange={(e) => {
+                    setLang(e.target.value);
+                    onPatch({ language: e.target.value });
+                  }}
+                >
+                  {!langs.some((l) => l.name === lang) && <option value={lang}>{lang || "Unknown"}</option>}
+                  {langs.map((l) => (
+                    <option key={l.id} value={l.name}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={`${uid}-lang`}
+                  className="field"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value)}
+                  onBlur={() => lang && lang !== file.languages[0]?.name && onPatch({ language: lang })}
+                />
+              )}
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-1">
             <label className="text-mist text-xs" htmlFor={`${uid}-quality`}>
               Quality
@@ -484,5 +525,54 @@ function ReviewFileRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** Lidarr: which track(s) of the album's release this file is. */
+function TrackPicker({
+  file,
+  tracks,
+  busy,
+  onPatch,
+}: {
+  file: ReviewFile;
+  tracks: ReviewTrack[];
+  busy: boolean;
+  onPatch: (patch: Omit<ReviewFilePatch, "path">) => void;
+}) {
+  const uid = useId();
+  const current = file.tracks ?? [];
+  const first = current[0];
+  const multiDisc = new Set(tracks.map((t) => t.disc)).size > 1;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label className="text-mist text-xs" htmlFor={`${uid}-track`}>
+        Track
+      </label>
+      <select
+        id={`${uid}-track`}
+        value={first?.id ?? ""}
+        disabled={busy}
+        onChange={(e) => onPatch({ track_ids: e.target.value ? [Number(e.target.value)] : [] })}
+        className="field min-w-0"
+        data-testid="track-select"
+      >
+        <option value="">No track</option>
+        {first && !tracks.some((t) => t.id === first.id) && (
+          <option value={first.id}>{trackLabel(first, multiDisc)}</option>
+        )}
+        {tracks.map((t) => (
+          <option key={t.id} value={t.id}>
+            {trackLabel(t, multiDisc)}
+            {t.has_file ? " (has a file)" : ""}
+          </option>
+        ))}
+      </select>
+      {(file.track_source || (!first && file.track_guess)) && (
+        <span className="text-mist text-xs" data-testid="track-source">
+          {file.track_source ? `matched by ${file.track_source}` : `read: ${file.track_guess}`}
+        </span>
+      )}
+    </div>
   );
 }

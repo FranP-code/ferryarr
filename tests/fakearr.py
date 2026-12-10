@@ -1,7 +1,7 @@
 """An in-process fake *arr (Radarr/Sonarr v3, Lidarr v1) built from recorded real responses.
 
-The fixtures in ``tests/fixtures/arr`` were recorded from Radarr 6.4.4 and Sonarr 4.0.20 (linuxserver
-images) and trimmed. The fake is stateful where the import flow needs it:
+The fixtures in ``tests/fixtures/arr`` were recorded from Radarr 6.4.4, Sonarr 4.0.20 and Lidarr 3.1.6
+(linuxserver images) and trimmed. The fake is stateful where the import flow needs it:
 
 - a library (``/movie``, ``/series``, ``/episode``), lookups and adds. An add **fails with 400 unless every
   search flag in ``addOptions`` is false**, so a test can't pass while a search would be triggered.
@@ -13,6 +13,13 @@ images) and trimmed. The fake is stateful where the import flow needs it:
   ``downloadFolderImported`` history entry and a movie/episode file, and finishes on the next poll.
   ``fail_import`` makes the command fail like the recorded "File doesn't exist" case, ``skip_import`` leaves
   named files alone (a per-file failure), ``hold_commands`` keeps commands "started".
+- Lidarr: a library of one artist (Nine Inch Nails) with two albums (The Slip, id 3, monitored release 51 and
+  its 15 tracks; Year Zero). ``/album/lookup`` and ``POST /album`` (refused unless ``searchForNewAlbum``
+  and, for a new artist, ``searchForMissingAlbums`` are false). ``/manualimport?folder=&artistId=`` scans the
+  folder (like the real Lidarr, the artist id doesn't redirect it): audio files whose ``album`` tag names a
+  library album come back matched to it, with tracks of *another* release (Lidarr picks its own, as
+  recorded: release 48), others with "Couldn't find similar album". ``ManualImport`` records
+  ``trackFileImported``.
 """
 
 from __future__ import annotations
@@ -31,6 +38,10 @@ import httpx
 FIXTURES = Path(__file__).parent / "fixtures" / "arr"
 PREFIX = {"radarr": "/api/v3", "sonarr": "/api/v3", "lidarr": "/api/v1"}
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".mov", ".wmv", ".webm"}
+AUDIO = {".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav"}
+AUDIO_QUALITY = {".flac": "FLAC", ".mp3": "MP3-128", ".m4a": "AAC-256", ".ogg": "OGG Vorbis Q5"}
+# The release Lidarr's own matcher picked in the recording (not the album's monitored release).
+LIDARR_PARSED_RELEASE = 48
 
 
 def load(name: str) -> Any:
@@ -64,6 +75,8 @@ class FakeArr:
         self.files: dict[int, dict[str, Any]] = {}
         self.items: dict[int, dict[str, Any]] = {}
         self.episodes: list[dict[str, Any]] = []
+        self.artists: dict[int, dict[str, Any]] = {}
+        self.tracks: list[dict[str, Any]] = []
         if app == "radarr" and not empty_library:
             for m in load("radarr-movie-list"):
                 self.items[m["id"]] = dict(m, hasFile=False, movieFileId=0)
@@ -71,6 +84,14 @@ class FakeArr:
             for s in load("sonarr-series-list"):
                 self.items[s["id"]] = dict(s)
             self.episodes = [dict(e, hasFile=False, episodeFileId=0) for e in load("sonarr-episode-list")]
+        if app == "lidarr" and not empty_library:
+            for a in load("lidarr-artist-list"):
+                self.artists[a["id"]] = dict(a)
+            for al in load("lidarr-album-list"):
+                al = dict(al)
+                al.pop("artist", None)
+                self.items[al["id"]] = al
+            self.tracks = [dict(t, hasFile=False, trackFileId=0) for t in load("lidarr-track-list")]
 
     # --- helpers ------------------------------------------------------------------------------------
     @property
@@ -128,8 +149,10 @@ class FakeArr:
         app = self.app
         if method == "GET" and path == "/system/status":
             return load(f"{app}-system-status")
-        if app == "lidarr":
-            return None
+        if app == "lidarr" and method == "GET" and path == "/metadataprofile":
+            return load("lidarr-metadataprofile")
+        if app == "lidarr" and path == "/language":
+            return None  # not used for music: the fake makes a call to it fail loudly
         if method == "GET" and path in ("/language", "/rootfolder", "/qualityprofile", "/qualitydefinition"):
             return load(f"{app}-{path[1:]}")
         if method == "GET" and path == "/manualimport":
@@ -140,6 +163,8 @@ class FakeArr:
             return self.poll_command(int(m.group(1)))
         if app == "radarr":
             return self.route_radarr(method, path, q, body)
+        if app == "lidarr":
+            return self.route_lidarr(method, path, q, body)
         return self.route_sonarr(method, path, q, body)
 
     def route_radarr(self, method: str, path: str, q: dict[str, str], body: Any) -> Any:
@@ -217,8 +242,248 @@ class FakeArr:
             return [h for h in reversed(self.history) if h["seriesId"] == sid]
         return None
 
+    # --- Lidarr -------------------------------------------------------------------------------------
+    def album_out(self, al: dict[str, Any]) -> dict[str, Any]:
+        """An album as Lidarr returns it: with its artist and live statistics."""
+        out = copy.deepcopy(al)
+        tracks = [t for t in self.tracks if t["albumId"] == al["id"]]
+        with_file = sum(1 for t in tracks if t["hasFile"])
+        stats = dict(out.get("statistics") or {})
+        stats.update(trackFileCount=with_file, trackCount=with_file)
+        out["statistics"] = stats
+        artist = self.artists.get(al["artistId"])
+        out["artist"] = copy.deepcopy(artist) if artist else None
+        return out
+
+    def lidarr_lookup(self) -> list[dict[str, Any]]:
+        """The recorded album lookup, with library ids filled in like the real Lidarr does."""
+        out = []
+        for found in load("lidarr-album-lookup"):
+            existing = next(
+                (a for a in self.items.values() if a["foreignAlbumId"] == found["foreignAlbumId"]), None
+            )
+            if existing:
+                out.append(self.album_out(existing))
+                continue
+            artist = next(
+                (
+                    a
+                    for a in self.artists.values()
+                    if a["foreignArtistId"] == found["artist"]["foreignArtistId"]
+                ),
+                None,
+            )
+            if artist:
+                found = dict(found, artist=copy.deepcopy(artist), artistId=artist["id"])
+            out.append(found)
+        return out
+
+    def route_lidarr(self, method: str, path: str, q: dict[str, str], body: Any) -> Any:
+        if method == "GET" and path == "/artist":
+            return list(self.artists.values())
+        if method == "GET" and (m := re.fullmatch(r"/artist/(\d+)", path)):
+            return self.artists[int(m.group(1))]
+        if method == "GET" and path == "/album":
+            albums = list(self.items.values())
+            if q.get("artistId"):
+                albums = [a for a in albums if a["artistId"] == int(q["artistId"])]
+            return [self.album_out(a) for a in albums]
+        if method == "GET" and (m := re.fullmatch(r"/album/(\d+)", path)):
+            return self.album_out(self.items[int(m.group(1))])
+        if method == "GET" and path == "/album/lookup":
+            term = q.get("term", "")
+            found = self.lidarr_lookup()
+            if term.startswith("lidarr:"):
+                return [a for a in found if a["foreignAlbumId"] == term[7:]]
+            return found
+        if method == "GET" and path == "/artist/lookup":
+            return load("lidarr-artist-lookup")
+        if method == "POST" and path == "/album":
+            return 201, self.add_album(body)
+        if method == "GET" and path == "/track":
+            return [t for t in self.tracks if t["albumId"] == int(q["albumId"])]
+        if method == "GET" and path == "/trackfile":
+            key, val = ("albumId", q["albumId"]) if "albumId" in q else ("artistId", q["artistId"])
+            return [f for f in self.files.values() if f[key] == int(val)]
+        if method == "GET" and path == "/history/artist":
+            aid = int(q["artistId"])
+            out = [h for h in reversed(self.history) if h["artistId"] == aid]
+            if q.get("albumId"):
+                out = [h for h in out if h["albumId"] == int(q["albumId"])]
+            return out
+        return None
+
+    def add_album(self, body: dict[str, Any]) -> dict[str, Any]:
+        if (body.get("addOptions") or {}).get("searchForNewAlbum") is not False:
+            raise ValueError("test fake: addOptions.searchForNewAlbum must be false")
+        artist_in = body.get("artist") or {}
+        artist = next(
+            (a for a in self.artists.values() if a["foreignArtistId"] == artist_in.get("foreignArtistId")),
+            None,
+        )
+        if artist is None:
+            if (artist_in.get("addOptions") or {}).get("searchForMissingAlbums") is not False:
+                raise ValueError("test fake: artist addOptions.searchForMissingAlbums must be false")
+            for k in ("rootFolderPath", "qualityProfileId", "metadataProfileId"):
+                if not artist_in.get(k):
+                    raise ValueError(f"test fake: a new artist needs {k}")
+            aid = next(self._ids)
+            artist = {k: v for k, v in artist_in.items() if k != "addOptions"}
+            artist.update(id=aid, path=f"{artist_in['rootFolderPath']}/{artist_in['artistName']}")
+            self.artists[aid] = artist
+        if any(a["foreignAlbumId"] == body["foreignAlbumId"] for a in self.items.values()):
+            raise ValueError("This album has already been added")
+        album_id = next(self._ids)
+        album = {k: v for k, v in body.items() if k not in ("addOptions", "artist")}
+        album.update(id=album_id, artistId=artist["id"], monitored=True)
+        release_id = next(self._ids)
+        album["releases"] = [
+            dict(r, id=release_id, albumId=album_id) for r in (body.get("releases") or [])[:1]
+        ]
+        if album["releases"]:
+            album["releases"][0]["monitored"] = True
+        self.items[album_id] = album
+        self.added.append(body)
+        # Tracks of the new album's release: the recorded ones, under new ids.
+        for t in load("lidarr-track-list")[:10]:
+            self.tracks.append(
+                dict(
+                    t,
+                    id=next(self._ids),
+                    albumId=album_id,
+                    artistId=artist["id"],
+                    hasFile=False,
+                    trackFileId=0,
+                )
+            )
+        return self.album_out(album)
+
+    def lidarr_candidate(self, p: Path, folder: Path) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "path": self.arr(p),
+            "name": p.stem,
+            "size": p.stat().st_size,
+            "id": next(self._ids),
+            "artist": None,
+            "album": None,
+            "albumReleaseId": 0,
+            "tracks": [],
+            "indexerFlags": 0,
+            "additionalFile": False,
+            "replaceExistingFiles": True,
+            "disableReleaseSwitching": False,
+        }
+        qname = AUDIO_QUALITY.get(p.suffix.lower(), "Unknown")
+        qual = next(
+            (d["quality"] for d in load("lidarr-qualitydefinition") if d["quality"]["name"] == qname), None
+        )
+        base["quality"] = {
+            "quality": qual or {"id": 0, "name": "Unknown"},
+            "revision": {"version": 1, "real": 0, "isRepack": False},
+        }
+        tags = _tags(p)
+        album = next(
+            (
+                a
+                for a in self.items.values()
+                if tags.get("album") and a["title"].lower() == tags["album"].lower()
+            ),
+            None,
+        )
+        if album is None:
+            base["rejections"] = [
+                {"reason": f"Couldn't find similar album for [{self.arr(folder)}]", "type": "permanent"}
+            ]
+            return base
+        base["artist"] = copy.deepcopy(self.artists[album["artistId"]])
+        base["album"] = {k: v for k, v in self.album_out(album).items() if k != "artist"}
+        base["albumReleaseId"] = LIDARR_PARSED_RELEASE
+        number = tags.get("tracknumber")
+        own = next(
+            (
+                t
+                for t in self.tracks
+                if t["albumId"] == album["id"]
+                and t["mediumNumber"] == 1
+                and t["absoluteTrackNumber"] == number
+            ),
+            None,
+        )
+        if own:
+            # Another release of the album: same title and position, different track ids.
+            base["tracks"] = [dict(own, id=own["id"] + 50_000)]
+        base["rejections"] = [
+            {
+                "reason": "Album match is not close enough: 76.7 % vs 80 % [tracks, missing tracks]",
+                "type": "permanent",
+            },
+            {"reason": "Has missing tracks", "type": "permanent"},
+        ]
+        return base
+
+    def import_track_file(self, f: dict[str, Any], src: Path) -> None:
+        album = self.items[f["albumId"]]
+        artist = self.artists[album["artistId"]]
+        if f.get("artistId") != artist["id"]:
+            raise ValueError("artistId does not match the album")
+        if f.get("albumReleaseId") not in {r["id"] for r in album.get("releases") or []}:
+            raise ValueError("albumReleaseId is not a release of the album")
+        tracks = [t for t in self.tracks if t["id"] in f["trackIds"] and t["albumId"] == album["id"]]
+        if not tracks or len(tracks) != len(f["trackIds"]):
+            raise ValueError("unknown track id")
+        dest_dir = self.local(artist["path"])
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        shutil.move(str(src), dest)
+        fid = next(self._ids)
+        for t in tracks:
+            old = t.get("trackFileId")
+            if old and old in self.files:
+                del self.files[old]
+                self.history.append(
+                    {
+                        "eventType": "trackFileDeleted",
+                        "artistId": artist["id"],
+                        "albumId": album["id"],
+                        "trackId": t["id"],
+                        "data": {"reason": "Upgrade"},
+                        "id": next(self._ids),
+                    }
+                )
+            t.update(hasFile=True, trackFileId=fid)
+        self.files[fid] = {
+            "id": fid,
+            "artistId": artist["id"],
+            "albumId": album["id"],
+            "path": self.arr(dest),
+            "size": dest.stat().st_size,
+            "quality": f["quality"],
+        }
+        self.history.append(
+            {
+                "eventType": "trackFileImported",
+                "artistId": artist["id"],
+                "albumId": album["id"],
+                "trackId": tracks[0]["id"],
+                "sourceTitle": PurePosixPath(f["path"]).stem,
+                "quality": f["quality"],
+                "data": {"fileId": str(fid), "droppedPath": f["path"], "importedPath": self.arr(dest)},
+                "id": next(self._ids),
+            }
+        )
+
     # --- manual import ------------------------------------------------------------------------------
     def scan(self, q: dict[str, str]) -> list[dict[str, Any]]:
+        if self.app == "lidarr":
+            # Lidarr scans `folder` even with an artistId (verified on Lidarr 3.1).
+            folder = self.local(q["folder"])
+            if not folder.exists():
+                return []
+            return [
+                self.lidarr_candidate(p, folder)
+                for p in sorted(folder.rglob("*"))
+                if p.is_file() and p.suffix.lower() in AUDIO
+            ]
         item_key = "movieId" if self.app == "radarr" else "seriesId"
         if q.get(item_key):
             # Like the real apps: an item id makes it scan the item's library folder, not `folder`.
@@ -320,6 +585,14 @@ class FakeArr:
             if Path(f["path"]).name in self.skip_import:
                 continue  # like the real apps: one file failing doesn't fail the command
             src = self.local(f["path"])
+            if not src.exists() and self.app == "lidarr":
+                cmd.update(
+                    status="failed", result="unknown", message="Failed", exception="File doesn't exist"
+                )
+                return
+            if self.app == "lidarr":
+                self.import_track_file(f, src)
+                continue
             if not src.exists():
                 cmd.update(
                     status="failed",
@@ -381,3 +654,20 @@ class FakeArr:
             entry.update(seriesId=item["id"], episodeId=eps[0]["id"])
         self.files[fid] = record
         self.history.append(entry)
+
+
+def _tags(p: Path) -> dict[str, Any]:
+    """``album`` and ``tracknumber`` from an audio file's tags (the fake's stand-in for Lidarr's matcher)."""
+    try:
+        import mutagen
+
+        audio = mutagen.File(str(p), easy=True)  # pyright: ignore[reportPrivateImportUsage]
+    except Exception:
+        return {}
+    if audio is None or not audio.tags:
+        return {}
+    tags = audio.tags
+    album = (tags.get("album") or [None])[0]  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+    num = (tags.get("tracknumber") or [""])[0]  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+    m = re.match(r"(\d+)", str(num))
+    return {"album": album, "tracknumber": int(m.group(1)) if m else None}

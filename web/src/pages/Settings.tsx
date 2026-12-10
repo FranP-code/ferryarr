@@ -1,10 +1,10 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../components/icons";
 import { useToast } from "../components/Toasts";
 import { Button, FieldRow, PageHeader, Panel, SkeletonRows, Toggle } from "../components/ui";
 import { api } from "../lib/api";
-import { parseRate, speed } from "../lib/format";
-import type { ServerInfo, SettingsView, TargetOptions } from "../lib/types";
+import { bytes, parseRate, speed, targetKind } from "../lib/format";
+import type { BackupItem, ServerInfo, SettingsView, TargetOptions } from "../lib/types";
 
 const APPS = [
   { app: "radarr", label: "Radarr", hint: "Movies", placeholder: "http://radarr:7878" },
@@ -12,7 +12,7 @@ const APPS = [
   {
     app: "lidarr",
     label: "Lidarr",
-    hint: "Music (import arrives in a later release)",
+    hint: "Music",
     placeholder: "http://lidarr:8686",
   },
 ] as const;
@@ -214,12 +214,12 @@ function Connection({
 function Defaults({ settings, save }: { settings: SettingsView; save: Save }) {
   const uid = useId();
   const [language, setLanguage] = useState(settings.default_language.value);
-  const [opts, setOpts] = useState<Partial<Record<"radarr" | "sonarr", TargetOptions | null>>>({});
+  const [opts, setOpts] = useState<Partial<Record<"radarr" | "sonarr" | "lidarr", TargetOptions | null>>>({});
   const roots = settings.default_root_folders?.value ?? {};
   const profiles = settings.default_quality_profiles?.value ?? {};
 
   useEffect(() => {
-    for (const app of ["radarr", "sonarr"] as const) {
+    for (const app of ["radarr", "sonarr", "lidarr"] as const) {
       api
         .targetOptions(app)
         .then((o) => setOpts((x) => ({ ...x, [app]: o })))
@@ -295,9 +295,9 @@ function Defaults({ settings, save }: { settings: SettingsView; save: Save }) {
           label="Clean up after import"
         />
       </FieldRow>
-      {(["radarr", "sonarr"] as const).map((app) => {
+      {(["radarr", "sonarr", "lidarr"] as const).map((app) => {
         const o = opts[app];
-        const name = app === "radarr" ? "Radarr" : "Sonarr";
+        const name = targetKind(app).label;
         return (
           <FieldRow
             key={app}
@@ -610,27 +610,252 @@ function Passwords({ settings, save }: { settings: SettingsView; save: Save }) {
 const AUTH_TEXT: Record<string, string> = {
   none: "None: anyone who can reach ferryarr can use it. Put it behind a reverse proxy with its own login.",
   basic: "Basic: the browser asks for a user name and password.",
-  form: "Form: a login page.",
+  form: "Form: a login page and a session cookie.",
 };
 
+const LINK_BUTTON =
+  "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors";
+
+/** The bookmarklet: opens this ferryarr's Add page with the current tab's URL. */
+export function bookmarkletCode(addUrl: string, apiKey?: string): string {
+  const key = apiKey ? `&apikey=${encodeURIComponent(apiKey)}` : "";
+  return `javascript:(()=>{window.open(${JSON.stringify(addUrl)}+"?links="+encodeURIComponent(location.href)+${JSON.stringify(key)},"_blank")})();`;
+}
+
 function Auth({ server }: { server: ServerInfo | null }) {
+  const toast = useToast();
+  const [key, setKey] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const [withKey, setWithKey] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const locked = server?.api_key_locked ?? false;
+
+  useEffect(() => {
+    api
+      .apiKey()
+      .then((r) => setKey(r.api_key))
+      .catch(() => setKey(null));
+  }, []);
+
+  const addUrl = new URL("add", document.baseURI).toString();
+  const code = bookmarkletCode(addUrl, withKey && key ? key : undefined);
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${what} copied`);
+    } catch {
+      toast(`Couldn't copy the ${what.toLowerCase()}: select it and copy by hand`, "error");
+    }
+  };
+
+  const regenerate = async () => {
+    try {
+      const r = await api.regenerateApiKey();
+      setKey(r.api_key);
+      setShown(true);
+      toast("New API key: update your tools and shortcuts");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+    setConfirming(false);
+  };
+
+  return (
+    <>
+      <Panel
+        id="auth"
+        title="Security"
+        description="The login mode comes from FERRYARR_AUTH. The API key works in every mode, as the X-Api-Key header or ?apikey=."
+        actions={
+          server && server.auth !== "none" ? (
+            <a
+              className={`${LINK_BUTTON} text-mist hover:bg-hull-2 hover:text-foam`}
+              href={new URL("logout", document.baseURI).toString()}
+            >
+              Sign out
+            </a>
+          ) : undefined
+        }
+      >
+        <FieldRow label="Authentication" locked>
+          <span className="text-foam text-sm" data-testid="auth-mode">
+            {server ? (AUTH_TEXT[server.auth] ?? server.auth) : "…"}
+            {server?.auth_username ? ` Signed in as ${server.auth_username}.` : ""}
+          </span>
+        </FieldRow>
+        <FieldRow
+          label="API key"
+          hint={locked ? "Set by FERRYARR_API_KEY." : "Regenerating it stops the old key at once."}
+          locked={locked}
+        >
+          <code className="min-w-0 break-all text-foam text-sm" data-testid="api-key">
+            {key === null ? "…" : shown ? key : "•".repeat(32)}
+          </code>
+          <Button variant="ghost" onClick={() => setShown(!shown)} aria-pressed={shown} disabled={!key}>
+            {shown ? "Hide" : "Show"}
+          </Button>
+          <Button variant="ghost" onClick={() => key && copy(key, "API key")} disabled={!key}>
+            Copy
+          </Button>
+          {!locked &&
+            (confirming ? (
+              <>
+                <Button variant="danger" onClick={regenerate}>
+                  Yes, regenerate
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirming(false)}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button variant="ghost" onClick={() => setConfirming(true)} disabled={!key}>
+                Regenerate
+              </Button>
+            ))}
+        </FieldRow>
+        <FieldRow label="Base path" locked>
+          <span className="text-foam text-sm">{server ? server.url_base || "/" : "…"}</span>
+        </FieldRow>
+      </Panel>
+      <Panel
+        id="bookmarklet"
+        title="Send links to ferryarr"
+        description="Drag the button to your bookmarks bar. On a file host's page, click it: ferryarr's Add page opens with that link, checked and ready."
+      >
+        <FieldRow
+          label="Bookmarklet"
+          hint="Drag it to the bookmarks bar, or copy the code into a new bookmark."
+        >
+          <BookmarkletLink code={code} />
+          <Button variant="ghost" onClick={() => copy(code, "Bookmarklet")}>
+            Copy code
+          </Button>
+        </FieldRow>
+        <FieldRow
+          label="Include the API key"
+          hint="Only for browsers that aren't signed in to ferryarr. Anyone with the bookmark has the key."
+        >
+          <Toggle checked={withKey} onChange={setWithKey} label="Include the API key" disabled={!key} />
+        </FieldRow>
+        <FieldRow label="Add link" hint="For phone share shortcuts: append the URL-encoded link.">
+          <code className="min-w-0 break-all text-foam text-sm" data-testid="add-url">
+            {addUrl}?links=
+          </code>
+        </FieldRow>
+      </Panel>
+      <Notifications server={server} />
+      <Backups server={server} />
+    </>
+  );
+}
+
+/** React 19 refuses javascript: hrefs, so the bookmarklet's href is set on the DOM node. */
+function BookmarkletLink({ code }: { code: string }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    ref.current?.setAttribute("href", code);
+  }, [code]);
+  return (
+    // The real href (javascript:…) is set by the effect above; this one is replaced before anyone sees it.
+    <a
+      ref={ref}
+      href="#bookmarklet"
+      className={`${LINK_BUTTON} cursor-grab bg-buoy font-semibold text-buoy-ink hover:bg-buoy-hi`}
+      data-testid="bookmarklet"
+      title="Drag me to the bookmarks bar"
+    >
+      Send to ferryarr
+    </a>
+  );
+}
+
+function Notifications({ server }: { server: ServerInfo | null }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const n = server?.notifications;
   return (
     <Panel
-      id="auth"
-      title="Security"
-      description="Set with FERRYARR_AUTH and FERRYARR_API_KEY. Login modes arrive in the next release."
+      id="notifications"
+      title="Notifications"
+      description="Through an Apprise API server (FERRYARR_APPRISE_URL). Each package notifies once per state."
     >
-      <FieldRow label="Authentication" locked>
-        <span className="text-foam text-sm" data-testid="auth-mode">
-          {server ? (AUTH_TEXT[server.auth] ?? server.auth) : "…"}
+      <FieldRow label="Apprise" locked>
+        <span className="text-foam text-sm" data-testid="notify-status">
+          {!server ? "…" : n?.configured ? `On: ${n.on.map((x) => x.replace("_", " ")).join(", ")}` : "Off"}
         </span>
+        {n?.configured && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await api.testNotification();
+                toast(r.ok ? "Test notification sent" : `Not sent: ${r.error}`, r.ok ? "ok" : "error");
+              } catch (e) {
+                toast((e as Error).message, "error");
+              }
+              setBusy(false);
+            }}
+          >
+            Send a test
+          </Button>
+        )}
       </FieldRow>
-      <FieldRow label="API key" hint="For external tools, sent as X-Api-Key." locked>
-        <span className="text-foam text-sm">{server ? (server.api_key_set ? "Set" : "Not set") : "…"}</span>
-      </FieldRow>
-      <FieldRow label="Base path" locked>
-        <span className="text-foam text-sm">{server ? server.url_base || "/" : "…"}</span>
-      </FieldRow>
+    </Panel>
+  );
+}
+
+function Backups({ server }: { server: ServerInfo | null }) {
+  const toast = useToast();
+  const [items, setItems] = useState<BackupItem[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    api
+      .backups()
+      .then((r) => setItems(r.items))
+      .catch(() => setItems(null));
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <Panel
+      id="backups"
+      title="Backups"
+      description={`A daily copy of the database${server?.backups ? `, the newest ${server.backups.keep} kept in ${server.backups.dir}` : ""}. Restore with ferryarr restore <file> while the server is stopped.`}
+      actions={
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const r = await api.backupNow();
+              toast(`Backed up to ${r.name}`);
+              load();
+            } catch (e) {
+              toast((e as Error).message, "error");
+            }
+            setBusy(false);
+          }}
+        >
+          Back up now
+        </Button>
+      }
+    >
+      <ul aria-label="Backups" data-testid="backup-list">
+        {items === null && <li className="px-5 py-3 text-mist text-sm">…</li>}
+        {items?.length === 0 && <li className="px-5 py-3 text-mist text-sm">No backup yet.</li>}
+        {items?.map((b) => (
+          <li
+            key={b.name}
+            className="flex items-center gap-3 border-rope border-b px-5 py-2 text-sm last:border-b-0"
+          >
+            <code className="min-w-0 flex-1 break-all text-foam">{b.name}</code>
+            <span className="text-mist">{bytes(b.size)}</span>
+          </li>
+        ))}
+      </ul>
     </Panel>
   );
 }

@@ -17,8 +17,10 @@ effect.
 | `FERRYARR_URL_BASE` | *(empty)* | M1 | Serve under a sub-path behind a reverse proxy, for example `/ferryarr`. `/healthz` also answers at the root. |
 | `FERRYARR_LOG_LEVEL` | `info` | M1 | `debug`, `info`, `warning` or `error`. |
 | `FERRYARR_UMASK` (or `UMASK`) | `002` | M1 | Applied at startup, so the files ferryarr creates are group-writable for the *arr apps. |
-| `FERRYARR_AUTH` | `none` | M5 | `none`, `basic` or `form`. `none` is meant for setups behind a reverse proxy with its own access control. |
-| `FERRYARR_API_KEY` | *(generated)* | M5 | API key for external tools (`X-Api-Key`). Generated on first start when unset. |
+| `FERRYARR_AUTH` | `none` | M5 | `none`, `basic` or `form`. `none` is meant for setups behind a reverse proxy with its own access control. See [Authentication](#authentication). |
+| `FERRYARR_AUTH_USERNAME` | *(empty)* | M5 | User name for `basic` and `form`. Required by both. |
+| `FERRYARR_AUTH_PASSWORD` | *(empty)* | M5 | Password for `basic` and `form`. Required by both. Changing it signs out every session. |
+| `FERRYARR_API_KEY` | *(generated)* | M5 | API key for external tools (`X-Api-Key` header or `?apikey=`). When unset, one is generated on first start, stored in the database, shown in Settings and can be regenerated there. When set, it wins and can't be regenerated. |
 
 ## Paths
 
@@ -97,11 +99,64 @@ Each host plugin has settings stored in the database (not env vars), changed thr
 
 `GET /api/v1/hosts` also reports each host's domains, capabilities and recent success/failure counts.
 
-## Notifications and misc
+## Notifications (Apprise)
 
 | Variable | Default | Since | Description |
 |---|---|---|---|
-| `FERRYARR_APPRISE_URL` | *(empty)* | M5 | Apprise API endpoint. Nothing is sent when unset. |
+| `FERRYARR_APPRISE_URL` | *(empty)* | M5 | Your [Apprise API](https://github.com/caronc/apprise-api) server, for example `http://apprise:8000`. Nothing is sent when unset. |
+| `FERRYARR_APPRISE_KEY` | *(empty)* | M5 | The Apprise config key. With a key, ferryarr posts to `<APPRISE_URL>/notify/<key>`; without one it posts to `APPRISE_URL` exactly as given (for example `http://apprise:8000/notify/ferryarr`). |
+| `FERRYARR_APPRISE_USERNAME` | *(empty)* | M5 | Optional basic auth user for the Apprise server. |
+| `FERRYARR_APPRISE_PASSWORD` | *(empty)* | M5 | Optional basic auth password. |
+| `FERRYARR_NOTIFY_ON` | `finished,failed,needs_review,quota` | M5 | Which events notify (comma-separated). |
+| `FERRYARR_NOTIFY_QUOTA_SECONDS` | `3600` | M5 | A file that has waited on a host quota (MEGA, for example) this long triggers the `quota` notification. |
+
+Each package notifies at most once per state: **finished** (downloaded, extracted, and imported when it has a
+target), **failed** (download, extraction or import), **needs review**, and **quota** (waiting on a host quota for
+longer than `NOTIFY_QUOTA_SECONDS`). Each notification is recorded in the history (`notify.<state>`, with
+whether Apprise accepted it), which is also what prevents duplicates across restarts. A failed send is retried
+three times and then only logged. Bodies hold package names, targets and reasons, never a secret.
+
+## Backups
+
+| Variable | Default | Since | Description |
+|---|---|---|---|
+| `FERRYARR_BACKUP_DIR` | `<CONFIG_DIR>/backups` | M5 | Where the daily backups go. |
+| `FERRYARR_BACKUP_KEEP` | `7` | M5 | How many daily backups to keep (`0` turns the daily backup off). |
+
+While the server runs, it makes one backup a day (`ferryarr-<YYYY-MM-DD>.db`, UTC date, with SQLite's online
+backup API so it's consistent while downloads run) and deletes all but the newest `BACKUP_KEEP`. By hand:
+
+```sh
+docker exec ferryarr ferryarr backup                 # now; replaces today's file
+docker stop ferryarr
+docker run --rm -v /path/to/config:/config ghcr.io/franp-code/ferryarr:latest \
+  ferryarr restore /config/backups/ferryarr-2026-12-01.db
+docker start ferryarr
+```
+
+`restore` checks the file (SQLite integrity and ferryarr's tables), refuses while the server runs (it holds
+`/config/ferryarr.lock`), and first copies the current database to `backups/ferryarr-pre-restore-<time>.db`.
+Migrations run on the next start, so an older backup works with a newer image.
+
+## Authentication
+
+- `none` (default): no login. Use it behind a reverse proxy that has its own access control.
+- `basic`: the browser asks for `AUTH_USERNAME` / `AUTH_PASSWORD` (HTTP Basic) on every page, API call and the
+  live event stream.
+- `form`: a login page at `/login`. Signing in sets a session cookie (HttpOnly, SameSite=Lax, `Secure` over
+  HTTPS, 30 days). Pages without a session redirect to the login page; API calls answer 401. Ten failed
+  sign-ins in five minutes lock the form for a while.
+
+In `basic` and `form` mode the API key works too, on every route: `X-Api-Key: <key>` or `?apikey=<key>`
+(handy for the bookmarklet and phone share shortcuts). `/healthz` is always open. Requests signed in with a
+cookie or Basic auth that a browser marks as cross-site are refused unless they only read (GET), so other sites
+can't act through your session. The API key is in Settings → Security (`GET /api/v1/settings/api_key`,
+`POST /api/v1/settings/api_key/regenerate`).
+
+## Misc
+
+| Variable | Default | Since | Description |
+|---|---|---|---|
 | `FERRYARR_SELFTEST_SAMPLES` | `/app/tests/live/sample-links.json` | M1 | Default sample list for `ferryarr selftest`. |
 | `FERRYARR_SHIPPED_TOOLS` | *(set by the image)* | M1 | Comma-separated tools the image ships (`megadl,7z,unrar,yt_dlp`). The selftest requires these; other tools are only reported. |
 

@@ -357,6 +357,8 @@ async def test_service_unconfigured_app(tmp_path) -> None:  # type: ignore[no-un
         await svc.library("sonarr")
     assert exc.value.status == 409 and "not configured" in str(exc.value)
     with pytest.raises(TargetError, match="unknown app"):
+        svc.client("readarr")
+    with pytest.raises(TargetError, match="lidarr is not configured"):
         svc.client("lidarr")
 
 

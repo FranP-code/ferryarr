@@ -1,0 +1,59 @@
+[
+ {
+  "artistId": 1,
+  "albumId": 3,
+  "path": "/data/music/Nine Inch Nails/01 - 999,999.flac",
+  "size": 53688,
+  "dateAdded": "2026-12-10T22:10:55Z",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "id": 1
+ },
+ {
+  "artistId": 1,
+  "albumId": 3,
+  "path": "/data/music/Nine Inch Nails/02 - 1,000,000.flac",
+  "size": 54600,
+  "dateAdded": "2026-12-10T22:10:55Z",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "id": 2
+ },
+ {
+  "artistId": 1,
+  "albumId": 3,
+  "path": "/data/music/Nine Inch Nails/03 - Letting You.flac",
+  "size": 55276,
+  "dateAdded": "2026-12-10T22:10:55Z",
+  "quality": {
+   "quality": {
+    "id": 6,
+    "name": "FLAC"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "id": 3
+ }
+]

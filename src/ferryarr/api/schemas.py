@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class TargetRef(BaseModel):
-    app: Literal["radarr", "sonarr"]
+    app: Literal["radarr", "sonarr", "lidarr"]
     id: int = Field(ge=1)
 
 
@@ -19,7 +19,9 @@ class PackageCreate(BaseModel):
     )
     start: bool = True
     options: dict[str, Any] = Field(default_factory=dict)
-    target: TargetRef | None = Field(default=None, description="Radarr movie or Sonarr series to import into")
+    target: TargetRef | None = Field(
+        default=None, description="Radarr movie, Sonarr series or Lidarr album to import into"
+    )
 
 
 class ResolveRequest(BaseModel):
@@ -49,21 +51,30 @@ class HostPatch(BaseModel):
 class TargetAssign(BaseModel):
     """``{"app", "id"}`` sets or changes the target; ``{"app": null}`` clears it."""
 
-    app: Literal["radarr", "sonarr"] | None = None
+    app: Literal["radarr", "sonarr", "lidarr"] | None = None
     id: int | None = Field(default=None, ge=1)
 
 
 class TargetAdd(BaseModel):
     tmdb_id: int | None = Field(default=None, ge=1, description="Radarr: the movie's TMDB id")
     tvdb_id: int | None = Field(default=None, ge=1, description="Sonarr: the series' TVDB id")
+    mb_album_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-fA-F-]{36}$",
+        description="Lidarr: the album's MusicBrainz release-group id (its artist is added too when new)",
+    )
     root_folder: str | None = Field(default=None, description="Default: the setting, or the only root folder")
     quality_profile: str | int | None = Field(default=None, description="Profile id or name")
+    metadata_profile: str | int | None = Field(
+        default=None, description="Lidarr, new artist only: metadata profile id or name (default: the first)"
+    )
 
 
 class ReviewFilePatch(BaseModel):
     path: str
     excluded: bool | None = None
     episode_ids: list[int] | None = Field(default=None, description="Sonarr episode ids for this file")
+    track_ids: list[int] | None = Field(default=None, description="Lidarr track ids for this file")
     language: str | None = Field(default=None, description="Language name, e.g. Spanish (Latino)")
     quality: str | None = Field(default=None, description="Quality name, e.g. WEBDL-1080p")
 
@@ -71,7 +82,7 @@ class ReviewFilePatch(BaseModel):
 class ReviewPatch(BaseModel):
     files: list[ReviewFilePatch] = Field(default_factory=list)
     replace_existing: bool | None = Field(
-        default=None, description="Radarr: confirm replacing the movie's existing file"
+        default=None, description="Radarr/Lidarr: confirm replacing the movie's or tracks' existing files"
     )
 
 

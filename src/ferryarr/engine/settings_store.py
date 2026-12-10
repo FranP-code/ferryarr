@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Annotated, Any
 
 from pydantic import SecretStr, TypeAdapter
@@ -22,6 +23,9 @@ from ferryarr.db.models import Setting
 QUEUE_PAUSED_KEY = "_queue_paused"
 # Per-host config: {plugin: {"enabled": bool, "concurrency": int | None, "credentials": {field: value}}}.
 HOSTS_KEY = "_hosts"
+# The API key (when FERRYARR_API_KEY is unset) and the secret that signs session cookies.
+API_KEY_KEY = "_api_key"
+SESSION_SECRET_KEY = "_session_secret"  # noqa: S105 - a settings row name
 
 
 class SettingsStore:
@@ -174,6 +178,38 @@ class SettingsStore:
         hosts[plugin] = cfg
         self.set_state(HOSTS_KEY, hosts)
         self._hosts = hosts
+
+    # --- API key and session secret -----------------------------------------------------------------
+    @property
+    def api_key_locked(self) -> bool:
+        return self.settings.api_key is not None and bool(self.settings.api_key.get_secret_value())
+
+    def api_key(self) -> str:
+        """The effective API key: FERRYARR_API_KEY, else the stored one (generated on first use)."""
+        if self.api_key_locked:
+            assert self.settings.api_key is not None
+            return self.settings.api_key.get_secret_value()
+        key = getattr(self, "_api_key_cache", None) or self.get_state(API_KEY_KEY)
+        if not key:
+            key = secrets.token_hex(16)
+            self.set_state(API_KEY_KEY, key)
+        self._api_key_cache = str(key)
+        return self._api_key_cache
+
+    def regenerate_api_key(self) -> str:
+        if self.api_key_locked:
+            raise PermissionError("set by environment (locked): api_key")
+        key = secrets.token_hex(16)
+        self.set_state(API_KEY_KEY, key)
+        self._api_key_cache = key
+        return key
+
+    def session_secret(self) -> str:
+        secret = self.get_state(SESSION_SECRET_KEY)
+        if not secret:
+            secret = secrets.token_hex(32)
+            self.set_state(SESSION_SECRET_KEY, secret)
+        return str(secret)
 
     # --- internal state -----------------------------------------------------------------------------
     def get_state(self, key: str, default: Any = None) -> Any:

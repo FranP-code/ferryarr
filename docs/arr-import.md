@@ -1,7 +1,7 @@
-# *arr import (Radarr + Sonarr)
+# *arr import (Radarr, Sonarr, Lidarr)
 
 How a package with a target ends up in Radarr or Sonarr, and what was verified against the real apps
-(Radarr 6.4.4 and Sonarr 4.0.20, linuxserver images). The recorded responses live in `tests/fixtures/arr/`.
+(Radarr 6.4.4, Sonarr 4.0.20 and Lidarr 3.1.6, linuxserver images). Lidarr has its own section at the end. The recorded responses live in `tests/fixtures/arr/`.
 
 ## Targets
 
@@ -95,3 +95,37 @@ job checks them again on every PR.
 - **"Latino" in a name** parses as `Spanish (Latino)` in Radarr 6 and Sonarr 4. In some older test runs it
   came out as plain `Spanish`. ferryarr forces the language either way.
 - **A missing folder** gives an empty list (200), not an error.
+
+## Lidarr (music)
+
+A Lidarr target is an **album** (`id` = Lidarr album id). The tracks are those of the album's monitored
+release. Lidarr uses `/api/v1`. Verified on Lidarr 3.1.6.5079 (`lscr.io/linuxserver/lidarr:3.1.6.5079-ls52`)
+with Nine Inch Nails, *The Slip* (2008, Creative Commons; MusicBrainz release group
+`5990b23f-6412-3eaf-989c-a4831f4f95f7`). The same album is used in the CI e2e (`tests/e2e/lidarr_driver.py`,
+music from `tests/e2e/make-music.sh`).
+
+- **Targets.** `library` lists albums (searchable by artist and album), `lookup` uses `/album/lookup`
+  (`lidarr:<MusicBrainz release group id>` finds one). `POST /api/v1/targets/lidarr {"mb_album_id": …}` adds
+  the album with **no search**: `addOptions.searchForNewAlbum: false`, and for a new artist
+  `addOptions: {monitor: "none", albumsToMonitor: [<album>], searchForMissingAlbums: false}` plus
+  `monitorNewItems: "none"`, so only that album is monitored. `monitor: "specificAlbums"` is rejected (400).
+  A known artist keeps its own folder and profiles. A new artist needs a root folder, a quality profile and a
+  metadata profile (`metadata_profile`, listed in `targets/lidarr/options`).
+- **Track matching** (ferryarr's, per file): tags first (mutagen: title, track, disc), then the file name
+  (`01 - Title`, `1-01 Title`, `Artist - Album - 03 - Title`, `Track 07`), then Lidarr's own parse when it
+  points at the target album. Title wins, narrowed by disc/track number. Unmatched files, two files on one
+  track, or tracks that already have a file stop at review (`PATCH …/review` takes `track_ids`).
+- **The scan** (`GET /manualimport?folder=…&artistId=…&filterExistingFiles=false`) scans the folder (the
+  artist id doesn't redirect it). Lidarr matches tagged files to *a* release of the album, not always the
+  monitored one, with rejections such as "Album match is not close enough" or "Has missing tracks".
+  Untagged files get "Couldn't find similar album", even with album hints.
+- **The command** imports anyway with explicit ids: one `ManualImport` with `files[]` of
+  `{path, artistId, albumId, albumReleaseId, trackIds, quality, indexerFlags: 0, disableReleaseSwitching: true}`
+  and `importMode: "move"`. Music has no language (`/language` exists in Lidarr but isn't used).
+- **Confirmation** is `/history/artist?artistId=&albumId=` events `trackFileImported` (`data.droppedPath`,
+  `importedPath`, `fileId`) plus `/trackfile?albumId=`.
+- **Replacing** a track that has a file deletes the old file (`trackFileDeleted`, reason `Upgrade`), so
+  ferryarr asks for the same explicit confirmation as for Radarr.
+- **The selftest** lists a random-bytes `.flac` named `Ferryarr Selftest - 2024 - Ferryarr Selftest Album -
+  01 - Ferryarr Selftest Track.flac`: Lidarr reports quality FLAC from the name alone (a `.mp3` gives
+  `Unknown`). Checks: `arr:lidarr:rootfolder|qualityprofile|metadataprofile|manualimport`.
