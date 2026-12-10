@@ -145,7 +145,11 @@ class ArrService:
             else:
                 raw = await c.lookup(term)
         view = movie_view if app == "radarr" else series_view
-        return [view(x) for x in raw[:25]]
+        items = [view(x) for x in raw[:25]]
+        # Lookups don't always say what's already added (the TMDB lookup never does): use the library.
+        key = "tmdb_id" if app == "radarr" else "tvdb_id"
+        library = {i[key]: i for i in await self.library(app) if i.get(key)}
+        return [library.get(i[key], i) if not i["in_library"] else i for i in items]
 
     async def options(self, app: str) -> dict[str, Any]:
         """Root folders, quality profiles and the language list, plus the configured defaults."""
@@ -181,24 +185,28 @@ class ArrService:
             root = _pick_root(roots, root_folder or self._get_setting("default_root_folder"))
             wanted_profile = quality_profile or self._get_setting("default_quality_profile")
             profile_id = _pick_profile(profiles, wanted_profile)
+            # The library is checked first: Radarr's /movie/lookup/tmdb carries no `id` even for a movie
+            # that is already added (verified on Radarr 6.4), so the lookup can't tell.
             if isinstance(c, RadarrClient):
                 if not tmdb_id:
                     raise TargetError("tmdb_id is required to add a movie")
+                existing = next((m for m in await c.movies() if m.get("tmdbId") == tmdb_id), None)
+                if existing is not None:
+                    return {"added": False, "item": movie_view(existing)}
                 found = await c.lookup_tmdb(tmdb_id)
-                if found.get("id"):
-                    return {"added": False, "item": movie_view(found)}
                 created = await c.add_movie(found, root_folder=root, quality_profile_id=profile_id)
                 view = movie_view(created)
             else:
                 assert isinstance(c, SonarrClient)
                 if not tvdb_id:
                     raise TargetError("tvdb_id is required to add a series")
+                existing = next((x for x in await c.series_list() if x.get("tvdbId") == tvdb_id), None)
+                if existing is not None:
+                    return {"added": False, "item": series_view(existing)}
                 results = await c.lookup(f"tvdb:{tvdb_id}")
                 found_s = next((r for r in results if r.get("tvdbId") == tvdb_id), None)
                 if found_s is None:
                     raise TargetError(f"sonarr found no series with tvdbId {tvdb_id}", 404)
-                if found_s.get("id"):
-                    return {"added": False, "item": series_view(found_s)}
                 created = await c.add_series(found_s, root_folder=root, quality_profile_id=profile_id)
                 view = series_view(created)
         self.invalidate(app)

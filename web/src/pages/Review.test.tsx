@@ -1,0 +1,274 @@
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TargetPicker } from "../components/TargetPicker";
+import { ToastProvider } from "../components/Toasts";
+import type { PackageView, ReviewPayload } from "../lib/types";
+import { TargetLine } from "./Queue";
+import { ReviewPage } from "./Review";
+
+const pkg = (over: Partial<PackageView>): PackageView => ({
+  id: 3,
+  name: "Superman extra",
+  dir: "3-superman-extra",
+  priority: 1,
+  paused: false,
+  status: "done",
+  error: null,
+  size: 0,
+  bytes_done: 0,
+  speed: 0,
+  eta: null,
+  counts: {},
+  links: [],
+  files: [],
+  created_at: "",
+  finished_at: null,
+  ...over,
+});
+
+const episodes = [
+  { id: 6, season: 1, episode: 1, absolute: 1, title: "The Mad Scientist", has_file: true },
+  { id: 8, season: 1, episode: 3, absolute: 3, title: "Billion Dollar Limited", has_file: false },
+];
+
+const baseFile: ReviewPayload["files"][number] = {
+  path: "/data/downloads/ferryarr/3-superman-extra/Superman.Corto.Latino.mkv",
+  relative_path: "Superman.Corto.Latino.mkv",
+  size: 134654,
+  quality_name: "HDTV-720p",
+  languages: [{ id: 34, name: "Spanish (Latino)" }],
+  parsed_languages: ["Spanish (Latino)"],
+  rejections: ["Unknown Series"],
+  excluded: false,
+  exclude_reason: null,
+  manual: false,
+  state: "pending",
+  episodes: [],
+  episode_source: null,
+};
+const ep3 = { id: 8, season: 1, episode: 3, absolute: 3, title: "Billion Dollar Limited", has_file: false };
+
+const review = (over: Partial<ReviewPayload> = {}): ReviewPayload => ({
+  package_id: 3,
+  name: "Superman extra",
+  import_state: "needs_review",
+  target: { app: "sonarr", id: 1, title: "Superman (1941)" },
+  language: { id: 34, name: "Spanish (Latino)" },
+  existing_file: null,
+  replace_existing: false,
+  needs_replace_confirmation: false,
+  files: [baseFile],
+  series_episodes: episodes,
+  problems: ["Superman.Corto.Latino.mkv: no episode match"],
+  command: null,
+  error: null,
+  ...over,
+});
+
+function mockFetch(routes: Record<string, (body: unknown) => unknown>) {
+  const calls: { method: string; url: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      const method = init?.method ?? "GET";
+      calls.push({ method, url, body });
+      const key = Object.keys(routes).find((k) => `${method} ${url}`.includes(k));
+      const json = key ? routes[key]?.(body) : {};
+      return new Response(JSON.stringify(json), { status: 200 });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Needs review page", () => {
+  it("shows each file's match and warnings, sets an episode, then imports", async () => {
+    let current = review();
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () => current,
+      "PATCH http://localhost:3000/api/v1/packages/3/review": () => {
+        current = review({
+          files: [{ ...baseFile, episodes: [ep3], episode_source: "manual", manual: true }],
+          problems: [],
+        });
+        return current;
+      },
+      "POST http://localhost:3000/api/v1/packages/3/import": () => pkg({ import_state: "pending" }),
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ReviewPage
+          packages={[pkg({ import_state: "needs_review" }), pkg({ id: 9, import_state: "imported" })]}
+        />
+      </ToastProvider>,
+    );
+    const section = await screen.findByTestId("review-package");
+    expect(screen.getAllByTestId("review-package")).toHaveLength(1); // the imported one isn't listed
+    expect(within(section).getByTestId("review-target")).toHaveTextContent("Series: Superman (1941)");
+    expect(within(section).getByTestId("review-problems")).toHaveTextContent("no episode match");
+    expect(within(section).getByTestId("review-rejections")).toHaveTextContent("Unknown Series");
+    const importButton = within(section).getByRole("button", { name: "Import" });
+    expect(importButton).toBeDisabled();
+
+    await user.selectOptions(within(section).getByTestId("episode-select"), "8");
+    await waitFor(() => expect(importButton).toBeEnabled());
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch?.body).toEqual({ files: [{ path: baseFile.path, episode_ids: [8] }] });
+
+    await user.click(importButton);
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/import"))).toBe(true),
+    );
+  });
+
+  it("asks for an explicit replace when the movie already has a file", async () => {
+    const movie = review({
+      target: { app: "radarr", id: 1, title: "Big Buck Bunny (2008)" },
+      series_episodes: null,
+      existing_file: {
+        relative_path: "Big.Buck.Bunny.2008.mkv",
+        quality: "Bluray-1080p",
+        languages: ["English"],
+      },
+      needs_replace_confirmation: true,
+      problems: ["the movie already has a file: confirm the replacement"],
+      files: [
+        {
+          ...baseFile,
+          rejections: ["Not an upgrade for existing movie file."],
+          episodes: undefined,
+        },
+      ],
+    });
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () => movie,
+      "PATCH http://localhost:3000/api/v1/packages/3/review": () => ({
+        ...movie,
+        replace_existing: true,
+        problems: [],
+      }),
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[pkg({ import_state: "needs_review" })]} />
+      </ToastProvider>,
+    );
+    const box = await screen.findByTestId("replace-existing");
+    expect(box).toHaveTextContent("Bluray-1080p");
+    expect(screen.queryByTestId("episode-select")).toBeNull();
+    await user.click(within(box).getByRole("checkbox"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ replace_existing: true });
+  });
+
+  it("has an empty state", () => {
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[]} />
+      </ToastProvider>,
+    );
+    expect(screen.getByTestId("review-empty")).toHaveTextContent("Nothing to review");
+  });
+});
+
+describe("Queue target column", () => {
+  it("shows the target, the import state and why it needs review", async () => {
+    const onReview = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TargetLine
+        pkg={pkg({
+          target: { app: "sonarr", id: 1, title: "Superman (1941)" },
+          import_state: "needs_review",
+          import_summary: {
+            files: 2,
+            imported: 0,
+            failed: 0,
+            reasons: ["x.mkv: no episode match"],
+            error: null,
+            needs_replace_confirmation: false,
+          },
+        })}
+        onReview={onReview}
+      />,
+    );
+    expect(screen.getByTestId("target-title")).toHaveTextContent("Superman (1941)");
+    expect(screen.getByTestId("import-state")).toHaveTextContent("needs review");
+    expect(screen.getByTestId("target-line")).toHaveTextContent("x.mkv: no episode match");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(onReview).toHaveBeenCalled();
+  });
+
+  it("is hidden without a target", () => {
+    const { container } = render(<TargetLine pkg={pkg({ target: null })} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("Target picker", () => {
+  it("searches the library, and looks up and adds a new movie (no search)", async () => {
+    const calls = mockFetch({
+      "GET http://localhost:3000/api/v1/targets/radarr/library": () => ({ items: [] }),
+      "GET http://localhost:3000/api/v1/targets/radarr/lookup": () => ({
+        items: [
+          { app: "radarr", id: null, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: false },
+        ],
+      }),
+      "POST http://localhost:3000/api/v1/targets/radarr": () => ({
+        added: true,
+        item: { app: "radarr", id: 5, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: true },
+      }),
+    });
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TargetPicker value={null} onChange={onChange} />
+      </ToastProvider>,
+    );
+    await user.type(screen.getByLabelText("Search title"), "tmdb:10378");
+    await user.click(screen.getByRole("button", { name: "Search library" }));
+    expect(await screen.findByText(/Nothing in the library matches/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Look up new" }));
+    await user.click(await screen.findByRole("button", { name: "Add and use" }));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ app: "radarr", id: 5, title: "Big Buck Bunny (2008)" }),
+      ),
+    );
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ tmdb_id: 10378 });
+  });
+
+  it("warns when the picked movie already has a file", () => {
+    render(
+      <ToastProvider>
+        <TargetPicker
+          value={{
+            app: "radarr",
+            id: 1,
+            title: "Big Buck Bunny (2008)",
+            item: {
+              app: "radarr",
+              id: 1,
+              title: "Big Buck Bunny",
+              year: 2008,
+              in_library: true,
+              has_file: true,
+              file: { quality: "Bluray-1080p", languages: ["English"], size: 1, relative_path: "x.mkv" },
+            },
+          }}
+          onChange={() => {}}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByTestId("target-has-file")).toHaveTextContent("Bluray-1080p");
+  });
+});

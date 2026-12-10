@@ -10,9 +10,11 @@ import type { ArchiveResult, ExtractEvent, FileView, PackageView } from "../lib/
 export function QueuePage({
   queue,
   onAdd,
+  onReview,
 }: {
   queue: QueueStore & { reload: () => Promise<void> };
   onAdd: () => void;
+  onReview?: () => void;
 }) {
   const toast = useToast();
   const q = queue.queue;
@@ -78,6 +80,7 @@ export function QueuePage({
             run={run}
             onMove={(d) => move(p.id, d)}
             extract={queue.extract?.[p.id]}
+            onReview={onReview}
           />
         ))}
       </ol>
@@ -94,6 +97,7 @@ function PackageRow({
   run,
   onMove,
   extract,
+  onReview,
 }: {
   pkg: PackageView;
   first: boolean;
@@ -101,6 +105,7 @@ function PackageRow({
   run: Run;
   onMove: (delta: number) => void;
   extract?: ExtractEvent;
+  onReview?: () => void;
 }) {
   const [open, setOpen] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -182,6 +187,7 @@ function PackageRow({
         <Waterline value={pct} state={pkg.status} moving={pkg.status === "downloading"} />
         {pkg.error && <p className="text-flare text-sm">{pkg.error}</p>}
         <PostStateLine pkg={pkg} extract={extract} run={run} />
+        <TargetLine pkg={pkg} onReview={onReview} />
         {confirming && (
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-water/60 px-3 py-2 text-sm">
             <span className="mr-auto text-mist">Remove “{pkg.name}” from the queue?</span>
@@ -345,6 +351,58 @@ export function postStateText(pkg: PackageView, extract?: ExtractEvent): string 
     case "failed":
       return `Extraction failed${bad[0] ? `: ${bad[0].detail}` : pkg.post_detail?.error ? `: ${pkg.post_detail.error}` : ""}`;
   }
+}
+
+const IMPORT_TEXT: Record<string, string> = {
+  none: "imports when downloaded",
+  pending: "scanning for import…",
+  needs_review: "needs review",
+  importing: "importing…",
+  imported: "imported",
+  partial: "partly imported",
+  failed: "import failed",
+};
+
+/** The package's *arr target and import state (the Queue's "target" column). */
+export function TargetLine({ pkg, onReview }: { pkg: PackageView; onReview?: () => void }) {
+  if (!pkg.target) return null;
+  const state = pkg.import_state ?? "none";
+  const s = pkg.import_summary;
+  const color =
+    state === "imported"
+      ? "text-tide"
+      : state === "failed" || state === "partial"
+        ? "text-flare"
+        : state === "needs_review"
+          ? "text-haze"
+          : "text-mist";
+  const detail =
+    state === "needs_review" && s?.reasons.length
+      ? s.reasons.join("; ")
+      : state === "failed" && s?.error
+        ? s.error
+        : state === "imported" && s
+          ? `${s.imported} of ${s.files} file(s)`
+          : null;
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+      data-testid="target-line"
+      data-import-state={state}
+    >
+      <span className="text-mist">{pkg.target.app === "radarr" ? "Movie" : "Series"}:</span>
+      <span className="text-foam" data-testid="target-title">
+        {pkg.target.title ?? `#${pkg.target.id}`}
+      </span>
+      <span className={color} data-testid="import-state">
+        {IMPORT_TEXT[state] ?? state}
+      </span>
+      {detail && <span className="w-full text-mist text-xs sm:w-auto">{detail}</span>}
+      {["needs_review", "failed", "partial"].includes(state) && onReview && (
+        <Button onClick={onReview}>Review</Button>
+      )}
+    </div>
+  );
 }
 
 function PostStateLine({ pkg, extract, run }: { pkg: PackageView; extract?: ExtractEvent; run: Run }) {

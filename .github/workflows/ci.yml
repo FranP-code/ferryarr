@@ -71,9 +71,13 @@ jobs:
 
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - name: Install ffmpeg (test videos for the Radarr/Sonarr import)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
       - uses: docker/setup-buildx-action@v4
       - name: Build the image
         uses: docker/build-push-action@v7
@@ -102,7 +106,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
-      - name: Run the e2e stack (API driver, restart mid-download, Playwright, selftest)
+      - name: Run the e2e stack (API driver, restart mid-download, real Radarr/Sonarr import, Playwright, selftest)
         env:
           FERRYARR_IMAGE: ferryarr:e2e
           EXPECT_COMMIT: ${{ env.COMMIT_SHA }}

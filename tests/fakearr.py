@@ -145,11 +145,11 @@ class FakeArr:
         if method == "GET" and (m := re.fullmatch(r"/movie/(\d+)", path)):
             return self.items[int(m.group(1))]
         if method == "GET" and path == "/movie/lookup/tmdb":
+            # Like the real Radarr 6.4: the TMDB lookup never carries the library `id`, even when added.
             found = load("radarr-movie-lookup-tmdb")
             if int(q["tmdbId"]) != found["tmdbId"]:
                 raise KeyError(q["tmdbId"])
-            existing = next((i for i in self.items.values() if i["tmdbId"] == found["tmdbId"]), None)
-            return existing or found
+            return found
         if method == "GET" and path == "/movie/lookup":
             return load("radarr-movie-lookup")
         if method == "POST" and path == "/movie":

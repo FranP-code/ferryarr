@@ -4,11 +4,13 @@ import { href, type Route, useRoute } from "./lib/router";
 import { useQueue } from "./lib/store";
 import { AddPage } from "./pages/Add";
 import { QueuePage } from "./pages/Queue";
+import { ReviewPage } from "./pages/Review";
 import { SystemPage } from "./pages/System";
 
 const NAV: { route: Route; label: string; icon: string }[] = [
   { route: "queue", label: "Queue", icon: "M4 6h16M4 12h16M4 18h10" },
   { route: "add", label: "Add", icon: "M12 5v14M5 12h14" },
+  { route: "review", label: "Needs review", icon: "M9 11l3 3 8-8M4 12a8 8 0 1 0 16 0" },
   { route: "system", label: "System", icon: "M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2" },
 ];
 
@@ -16,6 +18,9 @@ export function App() {
   const [route, go] = useRoute();
   const queue = useQueue();
   const active = queue.packages.filter((p) => !["done", "failed"].includes(p.status)).length;
+  const reviewCount = queue.packages.filter((p) =>
+    ["needs_review", "failed", "partial"].includes(p.import_state ?? ""),
+  ).length;
 
   const nav = (r: Route) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -68,6 +73,14 @@ export function App() {
                     {active}
                   </span>
                 )}
+                {n.route === "review" && reviewCount > 0 && (
+                  <span
+                    className="ml-auto rounded bg-haze/30 px-1.5 text-foam text-xs"
+                    data-testid="review-count"
+                  >
+                    {reviewCount}
+                  </span>
+                )}
               </a>
             ))}
           </nav>
@@ -82,7 +95,10 @@ export function App() {
           </div>
         </aside>
         <main className="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 md:px-8 md:py-8">
-          {route === "queue" && <QueuePage queue={queue} onAdd={() => go("add")} />}
+          {route === "queue" && (
+            <QueuePage queue={queue} onAdd={() => go("add")} onReview={() => go("review")} />
+          )}
+          {route === "review" && <ReviewPage packages={queue.packages} />}
           {route === "add" && <AddPage onStarted={() => go("queue")} />}
           {route === "system" && <SystemPage />}
         </main>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { HostBadge } from "../components/HostBadge";
+import { type PickedTarget, TargetPicker } from "../components/TargetPicker";
 import { useToast } from "../components/Toasts";
 import { Button, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
@@ -35,6 +36,7 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
   const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("links") ?? "");
   const [name, setName] = useState("");
   const [passwords, setPasswords] = useState("");
+  const [target, setTarget] = useState<PickedTarget | null>(null);
   const [result, setResult] = useState<ResolveResponse | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"resolve" | "start" | null>(null);
@@ -91,11 +93,13 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
         links,
         excluded,
         ...(pw.length ? { options: { passwords: pw } } : {}),
+        ...(target ? { target: { app: target.app, id: target.id } } : {}),
       });
       toast("Download started");
       setText("");
       setName("");
       setPasswords("");
+      setTarget(null);
       setResult(null);
       onStarted();
     } catch (e) {
@@ -244,6 +248,15 @@ export function AddPage({ onStarted }: { onStarted: () => void }) {
                 </div>
               );
             })}
+          </div>
+
+          <div className="mt-6 flex flex-col gap-1.5">
+            <span className="font-semibold text-foam text-sm">Import into</span>
+            <p className="-mt-1 text-mist text-xs">
+              Optional. Pick the movie or series and ferryarr imports the files once they're downloaded.
+              Without a target the package is download-only; you can set one later.
+            </p>
+            <TargetPicker value={target} onChange={setTarget} />
           </div>
 
           <div className="mt-6 flex flex-col gap-1.5">
