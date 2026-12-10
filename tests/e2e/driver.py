@@ -6,6 +6,10 @@
 4. The package starts; mid-download the ferryarr container is killed (SIGKILL) and started again.
 5. The queue continues: Range resumes where the server supports it, a restart from zero where it doesn't.
 6. Final files and sizes are checked inside the container (sha256 against the generator).
+7. M2: a package whose files come through the fake MediaFire (a folder) and the fake Google Drive (a file
+   behind the large-file confirm step) holds a password-protected multi-part RAR5. The link grabber shows
+   the folder expansion and the hosts; after the download the archive is extracted with the password from
+   the global list, the archives are deleted, and the payload is checked inside the container.
 
 Usage: python -m tests.e2e.driver (env: E2E_URL, FAKEHOST_PUBLIC, COMPOSE, EXPECT_COMMIT).
 """
@@ -15,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import shlex
 import subprocess
 import sys
@@ -24,6 +29,7 @@ from typing import Any
 
 import httpx
 
+from ferryarr.selftest import archive_test_password
 from tests.fakehost.server import content
 
 E2E_URL = os.environ.get("E2E_URL", "http://127.0.0.1:28484").rstrip("/")
@@ -163,8 +169,113 @@ def main() -> int:
     assert perms.split()[0].startswith("1000:"), perms
     assert perms.split()[1] == "664", perms  # UMASK=002
 
+    hosts_flow(client, fake)
+
     log("e2e driver: all checks passed")
     return 0
+
+
+# --- 7. M2: MediaFire + Google Drive + password-protected multi-part archive --------------------------------
+ARCHIVE_PASSWORD = archive_test_password()  # the test archives' password (tests/fixtures/archives)
+MF_FOLDER = "mfE2Efolder01"
+MF_KEYS = {"mfE2Epart0001": "multi5.part1.rar", "mfE2Epart0002": "multi5.part2.rar"}
+GD_FILE = "gdE2Epart3-confirm"
+PAYLOAD = {"Pelicula.2024.LATINO.1080p.mkv": 150_000, "Extras/Featurette.mkv": 40_000, "readme.txt": 22}
+
+
+def payload_sha256(name: str, size: int) -> str:
+    seed = hashlib.sha256(name.encode()).digest()
+    out = bytearray()
+    i = 0
+    while len(out) < size:
+        out += hashlib.sha256(seed + i.to_bytes(8, "big")).digest()
+        i += 1
+    return hashlib.sha256(bytes(out[:size])).hexdigest()
+
+
+def hosts_flow(client: httpx.Client, fake: httpx.Client) -> None:
+    log("7. MediaFire folder + Google Drive confirm file -> password-protected multi-part RAR5")
+    decoy = secrets.token_hex(6)  # a wrong password, tried before the right one
+    fake.post(
+        "/_catalog/mediafire",
+        json={
+            "files": {k: {"name": n, "asset": n} for k, n in MF_KEYS.items()},
+            "folders": {MF_FOLDER: {"name": "Pelicula 2024 LATINO", "files": list(MF_KEYS), "folders": []}},
+        },
+    ).raise_for_status()
+    fake.post(
+        "/_catalog/gdrive",
+        json={"files": {GD_FILE: {"name": "multi5.part3.rar", "asset": "multi5.part3.rar", "confirm": True}}},
+    ).raise_for_status()
+    # The global password list (wrong guesses first) and a decoy package password.
+    r = client.patch("/api/v1/settings", json={"archive_passwords": [decoy, ARCHIVE_PASSWORD]})
+    r.raise_for_status()
+
+    hosts = {h["name"]: h for h in client.get("/api/v1/hosts").json()["items"]}
+    assert hosts["mediafire"]["capabilities"]["folders"] and hosts["gdrive"]["capabilities"]["folders"]
+
+    links = [
+        f"https://www.mediafire.com/folder/{MF_FOLDER}/Pelicula",
+        f"https://drive.google.com/file/d/{GD_FILE}/view?usp=sharing",
+    ]
+    text = "Pelicula 2024 (Latino) parte 1 y 2: " + links[0] + "\nparte 3: " + links[1]
+    resolved = client.post("/api/v1/linkgrabber/resolve", json={"text": text}).json()
+    by_plugin = {link["plugin"]: link for link in resolved["links"]}
+    assert set(by_plugin) == {"mediafire", "gdrive"}, resolved
+    mf, gd = by_plugin["mediafire"], by_plugin["gdrive"]
+    assert mf["folder"] is True and [f["name"] for f in mf["files"]] == [
+        "multi5.part1.rar",
+        "multi5.part2.rar",
+    ]
+    assert mf["host_label"] == "MediaFire" and gd["host_label"] == "Google Drive"
+    assert [f["name"] for f in gd["files"]] == ["multi5.part3.rar"]
+    assert all(f["online"] for link in resolved["links"] for f in link["files"]), resolved
+    log(f"   link grabber: {resolved['counts']}")
+
+    pkg = client.post(
+        "/api/v1/packages",
+        json={
+            "name": "Pelicula 2024 LATINO (hosts)",
+            "links": links,
+            "options": {"passwords": [decoy]},
+        },
+    ).json()
+    pid = pkg["id"]
+
+    def extracted() -> dict[str, Any] | None:
+        p = client.get(f"/api/v1/packages/{pid}").json()
+        if p["status"] == "failed" or p["post_state"] not in ("none", "pending", "extracting"):
+            return p
+        return None
+
+    final = wait(extracted, 120, "hosts package downloaded and extracted", interval=1)
+    assert final["status"] == "done", json.dumps(final, indent=1)
+    assert final["post_state"] == "extracted", json.dumps(final["post_detail"], indent=1)
+    assert sorted(f["plugin"] for f in final["files"]) == ["gdrive", "mediafire", "mediafire"]
+    (arch,) = final["post_detail"]["archives"]
+    assert arch["name"] == "multi5.part1.rar" and arch["password_used"] is True, arch
+    log(f"   extracted: {arch['detail']}")
+
+    folder = f"/data/downloads/ferryarr/{final['dir']}"
+    script = (
+        "import hashlib,json,os,sys;d=sys.argv[1];out={}\n"
+        "for r,_,fs in os.walk(d):\n"
+        " for n in fs:\n"
+        "  p=os.path.join(r,n);out[os.path.relpath(p,d)]=[os.path.getsize(p),"
+        "hashlib.sha256(open(p,'rb').read()).hexdigest()]\n"
+        "print(json.dumps(out))"
+    )
+    on_disk = json.loads(compose("exec", "-T", "ferryarr", "python", "-c", script, folder, capture=True))
+    assert sorted(on_disk) == sorted(PAYLOAD), on_disk  # archives deleted, payload in place
+    for rel, size in PAYLOAD.items():
+        got_size, got_hash = on_disk[rel]
+        assert got_size == size, (rel, got_size)
+        if rel.endswith(".mkv"):
+            assert got_hash == payload_sha256(rel.rsplit("/", 1)[-1], size), f"{rel}: content differs"
+    stats = fake.get("/stats").json()
+    confirm_hits = [k for k in stats["gets"] if "/gdrive/" in k and "uuid=" in k]
+    assert confirm_hits, "the Google Drive download should have gone through the confirm form"
+    log("   hosts flow: ok")
 
 
 if __name__ == "__main__":

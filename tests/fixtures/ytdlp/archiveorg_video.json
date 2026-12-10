@@ -1,0 +1,56 @@
+{
+ "_type": "video",
+ "id": "Countdow1960",
+ "title": "[Countdown Leader: Technicolor Corporation]",
+ "webpage_url": "https://archive.org/details/Countdow1960",
+ "extractor": "archive.org",
+ "extractor_key": "ArchiveOrg",
+ "ext": "mp4",
+ "format_id": "3",
+ "filesize": 1471490,
+ "duration": 14.1,
+ "formats": [
+  {
+   "format_id": "0",
+   "format": "MP3",
+   "ext": "mp3",
+   "filesize": 114688,
+   "protocol": "https",
+   "url": "https://archive.org/download/Countdow1960/Countdow1960.mp3"
+  },
+  {
+   "format_id": "1",
+   "format": "512Kb MPEG4",
+   "ext": "mp4",
+   "filesize": 1060032,
+   "protocol": "https",
+   "url": "https://archive.org/download/Countdow1960/Countdow1960_512kb.mp4"
+  },
+  {
+   "format_id": "2",
+   "format": "Ogg Video",
+   "ext": "ogv",
+   "filesize": 774107,
+   "protocol": "https",
+   "url": "https://archive.org/download/Countdow1960/Countdow1960.ogv"
+  },
+  {
+   "format_id": "3",
+   "format": "h.264",
+   "ext": "mp4",
+   "filesize": 1471490,
+   "protocol": "https",
+   "url": "https://archive.org/download/Countdow1960/Countdow1960.mp4"
+  }
+ ],
+ "requested_downloads": [
+  {
+   "format_id": "3",
+   "format": "h.264",
+   "ext": "mp4",
+   "filesize": 1471490,
+   "protocol": "https",
+   "url": "https://archive.org/download/Countdow1960/Countdow1960.mp4"
+  }
+ ]
+}

@@ -51,6 +51,7 @@ M1 only reads `system/status` (shown in `/api/system` and checked by `ferryarr s
 | `FERRYARR_ALLOW_PRIVATE_URLS` | `false` | M1 | The SSRF guard refuses downloads from private, loopback and link-local addresses (checked on the resolved IPs at connect time, redirects included). `true` turns it off, for example to download from a NAS on your LAN. |
 | `FERRYARR_HTTP_TIMEOUT` | `30` | M1 | Seconds before a host connection or read times out. |
 | `FERRYARR_USER_AGENT` | a desktop-like UA | M1 | User-Agent sent to file hosts. |
+| `FERRYARR_HOST_BASE_URLS` | `{}` | M2 | For tests only: JSON map that points a host plugin's API at another server, keyed by plugin name or `<plugin>.<endpoint>` (for example `{"mediafire": "http://fakehost:8080/mediafire"}`). Pasted links keep their real domains. The CI e2e stack uses it to run MediaFire and Google Drive against fake endpoints. |
 
 ## Downloads (UI)
 
@@ -58,7 +59,7 @@ M1 only reads `system/status` (shown in `/api/system` and checked by `ferryarr s
 |---|---|---|---|
 | `FERRYARR_MAX_CONCURRENT` | `3` | M1 | Global maximum of concurrent downloads. **UI** |
 | `FERRYARR_MAX_PER_HOST` | `2` | M1 | Default maximum of concurrent downloads per host. **UI** |
-| `FERRYARR_PER_HOST_LIMITS` | `{}` | M1 | Per-host overrides keyed by hostname or plugin name, for example `{"mega": 1}`. **UI** |
+| `FERRYARR_PER_HOST_LIMITS` | `{}` | M1 | Per-host overrides keyed by hostname or plugin name, for example `{"mega": 1}`. A concurrency set for a host in its host settings (`PATCH /api/v1/hosts/<name>`) wins over this. Plugin defaults: MEGA 1, MediaFire folder files 1, 1fichier 1. **UI** |
 | `FERRYARR_SPEED_LIMIT` | `0` | M1 | Global speed limit in bytes per second (`0` = unlimited). **UI** |
 | `FERRYARR_MAX_ATTEMPTS` | `5` | M1 | Attempts per file for network errors (exponential backoff). Quota and temporary host waits don't count. **UI** |
 | `FERRYARR_RETRY_BASE_SECONDS` | `10` | M1 | First backoff delay; it doubles each attempt (±20 % jitter). |
@@ -72,10 +73,24 @@ M1 only reads `system/status` (shown in `/api/system` and checked by `ferryarr s
 | `FERRYARR_DEFAULT_LANGUAGE` | `Spanish (Latino)` | M3 | Language forced on import (matched by name against the *arr language list). **UI** |
 | `FERRYARR_DEFAULT_ROOT_FOLDER` | *(empty)* | M3 | Root folder used when adding a movie or series. **UI** |
 | `FERRYARR_DEFAULT_QUALITY_PROFILE` | *(empty)* | M3 | Quality profile used when adding. **UI** |
-| `FERRYARR_ARCHIVE_PASSWORDS` | `[]` | M2 | Global archive password list (JSON array). Never returned in full by the API. **UI** |
-| `FERRYARR_DELETE_ARCHIVES` | `true` | M2 | Delete archives after a successful extraction. **UI** |
+| `FERRYARR_ARCHIVE_PASSWORDS` | `[]` | M2 | Global archive password list (JSON array). Extraction tries no password, then the package's own passwords, then this list. Never returned in full by the API. **UI** |
+| `FERRYARR_DELETE_ARCHIVES` | `true` | M2 | Delete archives after a successful extraction (a package can override it with the option `delete_archives`). **UI** |
 | `FERRYARR_AUTO_IMPORT` | `true` | M3 | Import automatically when every video file has a match. **UI** |
 | `FERRYARR_CLEANUP_AFTER_IMPORT` | `true` | M3 | Delete leftover files once a package is imported. **UI** |
+
+## Host settings (UI)
+
+Each host plugin has settings stored in the database (not env vars), changed through
+`PATCH /api/v1/hosts/<name>` (the Hosts page arrives in M4):
+
+- `enabled` (default `true`): a disabled host's links resolve to "host … is disabled" and its queued files wait.
+- `concurrency` (default: the plugin's default, else `MAX_PER_HOST`).
+- `credentials`: an optional account slot, write-only. The fields depend on the host (`GET /api/v1/hosts` lists
+  them as `credential_fields`): MEGA `email` + `password`, pixeldrain `api_key`, 1fichier `api_key`, gofile `token`.
+  The API never returns them; it only reports `has_credentials`. No host needs an account for public links, except
+  gofile folders (gofile only lists folders for premium accounts).
+
+`GET /api/v1/hosts` also reports each host's domains, capabilities and recent success/failure counts.
 
 ## Notifications and misc
 

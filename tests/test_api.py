@@ -159,7 +159,13 @@ async def test_hosts(settings) -> None:
     async with app_client(settings) as c:
         items = (await c.get("/api/v1/hosts")).json()["items"]
     http = next(h for h in items if h["name"] == "http")
-    assert http["capabilities"] == {"folders": False, "resume": True, "needs_account": False}
+    assert http["capabilities"] == {
+        "folders": False,
+        "resume": True,
+        "needs_account": False,
+        "account": False,
+        "captcha": False,
+    }
     assert set(http["stats"]) >= {"success", "failure"}
 
 

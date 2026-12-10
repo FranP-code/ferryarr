@@ -1,12 +1,14 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { api, apiUrl } from "./api";
-import type { FileView, PackageView, ProgressEvent, QueueState } from "./types";
+import type { ExtractEvent, FileView, PackageView, ProgressEvent, QueueState } from "./types";
 
 export interface QueueStore {
   packages: PackageView[];
   queue: QueueState | null;
   connected: boolean;
   loaded: boolean;
+  /** Live extraction progress per package id (from SSE `extract` events). */
+  extract?: Record<number, ExtractEvent>;
 }
 
 type Action =
@@ -15,6 +17,7 @@ type Action =
   | { type: "removed"; id: number }
   | { type: "file"; file: FileView }
   | { type: "progress"; p: ProgressEvent }
+  | { type: "extract"; e: ExtractEvent }
   | { type: "queue"; queue: QueueState }
   | { type: "order"; ids: number[] }
   | { type: "connected"; value: boolean };
@@ -69,6 +72,8 @@ export function reducer(state: QueueStore, action: Action): QueueStore {
           return totals({ ...p, files });
         }),
       };
+    case "extract":
+      return { ...state, extract: { ...state.extract, [action.e.package_id]: action.e } };
     case "queue":
       return { ...state, queue: action.queue };
     case "order": {
@@ -116,6 +121,7 @@ export function useQueue(): QueueStore & { reload: () => Promise<void> } {
     on<{ id: number }>("package_removed", (d) => dispatch({ type: "removed", id: d.id }));
     on<FileView>("file", (file) => dispatch({ type: "file", file }));
     on<ProgressEvent>("progress", (p) => dispatch({ type: "progress", p }));
+    on<ExtractEvent>("extract", (e) => dispatch({ type: "extract", e }));
     on<QueueState>("queue", (queue) => dispatch({ type: "queue", queue }));
     on<{ ids: number[] }>("order", (d) => dispatch({ type: "order", ids: d.ids }));
     return () => {

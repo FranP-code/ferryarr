@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { hostMark } from "../components/HostBadge";
 import { useToast } from "../components/Toasts";
 import { Button, PageHeader, StateLabel, Waterline } from "../components/ui";
 import { api } from "../lib/api";
 import { bytes, duration, percent, speed } from "../lib/format";
 import { type QueueStore, useCountdown } from "../lib/store";
-import type { FileView, PackageView } from "../lib/types";
+import type { ArchiveResult, ExtractEvent, FileView, PackageView } from "../lib/types";
 
 export function QueuePage({
   queue,
@@ -76,6 +77,7 @@ export function QueuePage({
             last={i === queue.packages.length - 1}
             run={run}
             onMove={(d) => move(p.id, d)}
+            extract={queue.extract?.[p.id]}
           />
         ))}
       </ol>
@@ -91,12 +93,14 @@ function PackageRow({
   last,
   run,
   onMove,
+  extract,
 }: {
   pkg: PackageView;
   first: boolean;
   last: boolean;
   run: Run;
   onMove: (delta: number) => void;
+  extract?: ExtractEvent;
 }) {
   const [open, setOpen] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -177,6 +181,7 @@ function PackageRow({
         </div>
         <Waterline value={pct} state={pkg.status} moving={pkg.status === "downloading"} />
         {pkg.error && <p className="text-flare text-sm">{pkg.error}</p>}
+        <PostStateLine pkg={pkg} extract={extract} run={run} />
         {confirming && (
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-water/60 px-3 py-2 text-sm">
             <span className="mr-auto text-mist">Remove “{pkg.name}” from the queue?</span>
@@ -226,11 +231,14 @@ function FileRow({ file, run }: { file: FileView; run: Run }) {
     >
       <div className="min-w-0">
         <div
-          className="truncate text-foam"
+          className="flex min-w-0 items-center gap-2"
           title={file.rel_path ? `${file.rel_path}/${file.name}` : file.name}
         >
-          {file.rel_path && <span className="text-mist">{file.rel_path}/</span>}
-          {file.name}
+          <HostMark plugin={file.plugin} />
+          <span className="truncate text-foam">
+            {file.rel_path && <span className="text-mist">{file.rel_path}/</span>}
+            {file.name}
+          </span>
         </div>
         <div className="mt-1.5 sm:hidden">
           <Waterline value={pct} state={file.state} moving={file.state === "downloading"} />
@@ -253,8 +261,12 @@ function FileRow({ file, run }: { file: FileView; run: Run }) {
           <StateLabel state={file.state} />
         </span>
         {file.state === "waiting" && countdown !== null && (
-          <span className="text-haze text-xs" title={file.wait_reason ?? undefined}>
-            retry in {duration(countdown)}
+          <span
+            className="text-haze text-xs"
+            title={file.wait_reason ?? undefined}
+            data-testid="file-countdown"
+          >
+            {waitLabel(file.wait_reason)} {duration(countdown)}
           </span>
         )}
         {!terminal &&
@@ -278,5 +290,105 @@ function FileRow({ file, run }: { file: FileView; run: Run }) {
         <div className="col-span-full text-flare text-xs">{file.last_error}</div>
       )}
     </li>
+  );
+}
+
+function HostMark({ plugin }: { plugin: string }) {
+  const { mark, color } = hostMark(plugin);
+  return (
+    <span
+      className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-0.5 font-bold text-[9px] text-white leading-none"
+      style={{ backgroundColor: color }}
+      title={plugin}
+      data-testid="file-host"
+    >
+      {mark}
+    </span>
+  );
+}
+
+export function waitLabel(reason: string | null): string {
+  if (reason === "quota") return "Quota exceeded, retrying in";
+  if (reason === "unavailable") return "Host busy, retrying in";
+  return "retry in";
+}
+
+function archiveResults(pkg: PackageView): ArchiveResult[] {
+  const a = pkg.post_detail?.archives ?? [];
+  return a.filter((x): x is ArchiveResult => typeof x === "object" && x !== null);
+}
+
+/** One line about archive extraction: progress while it runs, the result or a clear error after. */
+export function postStateText(pkg: PackageView, extract?: ExtractEvent): string | null {
+  const state = pkg.post_state ?? "none";
+  const results = archiveResults(pkg);
+  const bad = results.filter((r) => r.state !== "extracted");
+  switch (state) {
+    case "none":
+    case "skipped":
+      return null;
+    case "pending":
+      return "Waiting to extract…";
+    case "extracting": {
+      if (!extract) return "Extracting…";
+      const of = extract.total > 1 ? ` (${extract.index + 1} of ${extract.total})` : "";
+      return `Extracting ${extract.archive}… ${extract.percent}%${of}`;
+    }
+    case "extracted": {
+      const n = pkg.post_detail?.extracted ?? results.length;
+      return `Extracted ${n} ${n === 1 ? "archive" : "archives"}`;
+    }
+    case "wrong_password":
+      return `Wrong password: ${bad.find((r) => r.state === "wrong_password")?.detail ?? "no password matched"}`;
+    case "corrupt":
+      return `Archive corrupt or incomplete${bad[0] ? `: ${bad[0].name} (${bad[0].detail})` : ""}`;
+    case "failed":
+      return `Extraction failed${bad[0] ? `: ${bad[0].detail}` : pkg.post_detail?.error ? `: ${pkg.post_detail.error}` : ""}`;
+  }
+}
+
+function PostStateLine({ pkg, extract, run }: { pkg: PackageView; extract?: ExtractEvent; run: Run }) {
+  const [pw, setPw] = useState("");
+  const text = postStateText(pkg, extract);
+  if (!text) return null;
+  const state = pkg.post_state ?? "none";
+  const error = state === "wrong_password" || state === "corrupt" || state === "failed";
+  const color = error ? "text-flare" : state === "extracted" ? "text-tide" : "text-buoy";
+  return (
+    <div className="flex flex-col gap-2 text-sm" data-testid="post-state" data-post-state={state}>
+      <p className={color}>{text}</p>
+      {state === "wrong_password" && (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = pw.trim();
+            if (!value) return;
+            run(() => api.extract(pkg.id, [value]), "Extracting again").then(() => setPw(""));
+          }}
+        >
+          <label htmlFor={`pw-${pkg.id}`} className="sr-only">
+            Archive password
+          </label>
+          <input
+            id={`pw-${pkg.id}`}
+            type="text"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            placeholder="Archive password"
+            autoComplete="off"
+            className="min-w-0 flex-1 rounded-md border border-rope bg-water px-2.5 py-1 text-foam text-sm focus:border-buoy focus:outline-none sm:max-w-xs"
+          />
+          <Button type="submit" disabled={!pw.trim()}>
+            Try again
+          </Button>
+        </form>
+      )}
+      {(state === "corrupt" || state === "failed") && (
+        <div>
+          <Button onClick={() => run(() => api.extract(pkg.id), "Extracting again")}>Extract again</Button>
+        </div>
+      )}
+    </div>
   );
 }

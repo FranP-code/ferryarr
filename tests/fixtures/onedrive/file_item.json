@@ -1,0 +1,30 @@
+{
+ "@odata.context": "https://my.microsoftpersonalcontent.com/personal/cec0e1f8f0542a13/_api/v2.0/$metadata#items/$entity",
+ "@content.downloadUrl": "https://my.microsoftpersonalcontent.com/personal/cec0e1f8f0542a13/_layouts/15/download.aspx?UniqueId=f0542a13-e1f8-20c0-80ce-440300000000&Translate=false&tempauth=REDACTED&ApiVersion=2.0",
+ "@content.downloadUrlNoAuth": "https://my.microsoftpersonalcontent.com/personal/cec0e1f8f0542a13/_layouts/15/download.aspx?UniqueId=f0542a13-e1f8-20c0-80ce-440300000000&Translate=false&ApiVersion=2.0",
+ "createdDateTime": "2018-08-06T12:30:14Z",
+ "id": "CEC0E1F8F0542A13!836",
+ "lastModifiedDateTime": "2018-08-06T10:25:44Z",
+ "name": "model_mobilefacenet.pth",
+ "parentReference": {
+  "driveType": "personal",
+  "driveId": "CEC0E1F8F0542A13",
+  "id": "CEC0E1F8F0542A13!1092",
+  "name": "Documents",
+  "path": "/drives/CEC0E1F8F0542A13/root:",
+  "siteId": "025293c9-ec58-439f-a58c-d6596dee4e5c"
+ },
+ "webUrl": "https://onedrive.live.com?cid=CEC0E1F8F0542A13&id=CEC0E1F8F0542A13!836",
+ "file": {
+  "fileExtension": ".pth",
+  "hashes": {
+   "quickXorHash": "FcVo71ohO2VZbtu2YlE1Fuc4DdQ=",
+   "sha1Hash": "7301289B152BC9C94063E432BF6335CD7280DA6E",
+   "sha256Hash": "4F3BBD745247B32641724BF6D7964DF7FD94EA5A098FE16D692B412FE44CD59B"
+  },
+  "irmEffectivelyEnabled": false,
+  "irmEnabled": false,
+  "mimeType": "application/octet-stream"
+ },
+ "size": 4938364
+}

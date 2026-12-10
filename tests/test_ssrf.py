@@ -7,6 +7,7 @@ import socket
 import httpx
 import pytest
 
+from ferryarr.hosts.base import PluginContext
 from ferryarr.hosts.http import GenericHttpPlugin
 from ferryarr.hosts.netguard import BlockedDestination, is_public_ip, make_client
 from tests.conftest import FakeHost
@@ -94,9 +95,9 @@ async def test_allow_private_urls_lifts_the_block(fh: FakeHost) -> None:
     url = fh.url(1234, "ok.bin")
     async with make_client(allow_private=False, timeout=5, user_agent="t") as client:
         with pytest.raises(BlockedDestination):
-            await GenericHttpPlugin(client).resolve(url)
+            await GenericHttpPlugin(PluginContext(client)).resolve(url)
     async with make_client(allow_private=True, timeout=5, user_agent="t") as client:
-        (rf,) = await GenericHttpPlugin(client).resolve(url)
+        (rf,) = await GenericHttpPlugin(PluginContext(client)).resolve(url)
         assert rf.size == 1234
 
 

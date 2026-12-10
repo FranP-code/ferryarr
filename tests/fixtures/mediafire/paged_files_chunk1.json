@@ -1,0 +1,52 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "files",
+   "chunk_number": "1",
+   "folderkey": "xzbwojivjihy2",
+   "files": [
+    {
+     "quickkey": "11vp2jhw7gc5mlk",
+     "hash": "9ffb2914b8fdd055d65bb05cf6429f2e1aece313884c3736daa4c3b669d5aad6",
+     "filename": "x264_launcher.2012-02-23.TEST.rar",
+     "size": "537992",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "application/x-rar",
+     "links": {
+      "normal_download": "https://www.mediafire.com/file/11vp2jhw7gc5mlk/x264_launcher.2012-02-23.TEST.rar/file"
+     }
+    },
+    {
+     "quickkey": "9bpja9e7h2b7z3j",
+     "hash": "7038bb402aa859ed0e72d307ce8741cbb96b966d04eab35d9bff7d5cb28d789c",
+     "filename": "x264_launcher.2013-08-04.TEST.zip",
+     "size": "1563157",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "application/zip",
+     "links": {
+      "normal_download": "https://www.mediafire.com/file/9bpja9e7h2b7z3j/x264_launcher.2013-08-04.TEST.zip/file"
+     }
+    },
+    {
+     "quickkey": "ufek1lyiawi3g6d",
+     "hash": "8870e45c04ca9eebddc358a21ef08ba1029d0daca650ce244560402e5c029af9",
+     "filename": "x264_launcher.2017-01-07.exe",
+     "size": "35137153",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "application/x-dosexec",
+     "links": {
+      "normal_download": "https://www.mediafire.com/file/ufek1lyiawi3g6d/x264_launcher.2017-01-07.exe/file"
+     }
+    }
+   ],
+   "more_chunks": "yes"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

@@ -35,16 +35,19 @@ Tools in the image: megatools, 7-Zip (`7zz`), yt-dlp, unrar if needed.
 - Conventional Commits. One PR per milestone. Never push to `main`. The maintainer merges.
 
 **Map.** (Each milestone keeps this section current.)
-- `docs/SPEC.md` is the spec, `docs/host-research.md` the host methods (added in M2), `tests/live/sample-links.json` the public samples.
+- `docs/SPEC.md` is the spec, `docs/host-research.md` the verified host methods (with M2 implementation notes), `tests/live/sample-links.json` the public samples (files, folders, archives).
 - `docs/configuration.md`: every `FERRYARR_*` env var (a test fails if a setting is missing there). `docs/development.md`: layout, migrations, CI jobs, live check.
 - `src/ferryarr/config.py`: pydantic-settings. `UI_SETTINGS` are DB-editable; env wins and locks them (`engine/settings_store.py`).
 - `src/ferryarr/db/`: models (packages, links, files, settings, events; target/post/import columns ready for M2/M3) and Alembic migrations in `db/migrations/versions/`, run at startup.
 - `src/ferryarr/engine/core.py`: the scheduler, file states, retries/backoff, Range resume, pause/resume, disk guard, restart recovery. `engine/events.py` feeds SSE.
-- `src/ferryarr/hosts/`: `base.py` plugin interface + typed errors, `registry.py` the plugin list (M2 inserts plugins before the generic `http.py`), `netguard.py` SSRF guard (checked at connect time), `filenames.py` RFC 6266/5987.
-- `src/ferryarr/api/routes.py`: `/api/v1/*`, `/api/system`, `/healthz`, SSE. `src/ferryarr/app.py`: app factory, SPA fallback, `URL_BASE`.
+- `src/ferryarr/hosts/`: `base.py` plugin interface, `PluginContext` (client, `FERRYARR_HOST_BASE_URLS` overrides, credentials) + typed errors; `registry.py` the plugin list (specific hosts, then `ytdlp`, then generic `http`); one module per host: `mediafire`, `gdrive`, `mega` (native listing + megatools), `pixeldrain`, `dropbox`, `onedrive`, `gofile`, `onefichier`, `ytdlp`; `http.py` generic plugin + `stream_download`; `netguard.py` SSRF guard (checked at connect time); `filenames.py` RFC 6266/5987.
+- `src/ferryarr/archives.py`: archive sets (multi-part naming), 7-Zip extraction (unrar fallback), password loop, nested once, zip-slip guard. The engine runs it per package (`post_state`, SSE `extract` events).
+- `engine/settings_store.py` also holds per-host settings (enabled, concurrency, write-only credentials) behind `GET/PATCH /api/v1/hosts`.
+- `src/ferryarr/api/routes.py`: `/api/v1/*` (incl. `hosts`, `packages/{id}/extract`), `/api/system`, `/healthz`, SSE. `src/ferryarr/app.py`: app factory, SPA fallback, `URL_BASE`.
 - `src/ferryarr/arr/client.py`: *arr client, `readonly=True` refuses non-GET. M3 adds search/lookup/import here.
-- `src/ferryarr/selftest.py` + `cli.py`: `ferryarr selftest --json`. `src/ferryarr/tools.py`: tool versions (`7z`, falling back to `7zz`).
-- `web/`: React UI (`src/pages/` Queue, Add, System; `src/lib/store.ts` SSE store). `web/e2e/` Playwright smoke.
-- `tests/fakehost/server.py`: stdlib fake file host (Range on/off, Content-Disposition, 5xx, resets, throttling), used by pytest and the e2e stack. `tests/fakearr.py` + `tests/fixtures/arr/`: fake *arr.
-- `tests/e2e/`: `compose.yml` (ferryarr + fakehost; M3 adds Radarr/Sonarr), `driver.py` (API flow with a kill/restart), `run.sh` (what CI `e2e` runs).
-- `Dockerfile`: node → uv → python:3.13-slim (trixie); apt list in `APT_PACKAGES` (non-free enabled). `.github/workflows/ci.yml`: `verify`, `secrets`, `e2e`, `image`.
+- `src/ferryarr/selftest.py` + `cli.py`: `ferryarr selftest --json` (`run_sample`: file, folder and archive samples, shared with `pytest -m live`). `src/ferryarr/tools.py`: tool versions (`7z`, falling back to `7zz`).
+- `web/`: React UI (`src/pages/` Queue, Add, System; `src/components/HostBadge.tsx`; `src/lib/store.ts` SSE store). `web/e2e/` Playwright smoke.
+- `tests/fakehost/server.py`: stdlib fake file host (Range on/off, Content-Disposition, 5xx, resets, throttling, `/a/<asset>`), used by pytest and the e2e stack; `emu_mediafire.py`/`emu_gdrive.py` emulate those hosts from a posted catalogue.
+- `tests/fixtures/<host>/`: recorded, trimmed host responses, replayed with `tests/hostfixtures.py`. `tests/fixtures/archives/`: test archives (`make.sh`; also the `test-assets` GitHub release used by the live samples). `tests/fakebin/`: fake megatools. `tests/fakearr.py` + `tests/fixtures/arr/`: fake *arr.
+- `tests/e2e/`: `compose.yml` (ferryarr + fakehost with emulated MediaFire/Google Drive; M3 adds Radarr/Sonarr), `driver.py` (API flow with a kill/restart, then the hosts + password-protected multi-part extraction flow), `run.sh` (what CI `e2e` runs).
+- `Dockerfile`: node → uv → python:3.13-slim (trixie); apt list in `APT_PACKAGES` (`7zip 7zip-rar unrar megatools`, non-free enabled). `.github/workflows/ci.yml`: `verify`, `secrets`, `e2e`, `image`.

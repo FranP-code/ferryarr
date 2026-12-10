@@ -1,0 +1,16 @@
+# gitleaks config: the default rules plus one narrow allowlist.
+#
+# MediaFire identifies public files and folders by "quickkey" / "folderkey" (short public ids that appear in
+# every share URL, not secrets). The generic-api-key rule flags them because of the word "key". Only those
+# two field names, only in the recorded MediaFire fixtures, are allowed.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "MediaFire public file/folder ids in recorded fixtures"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/fixtures/mediafire/.*\.json$''']
+regexTarget = "match"
+regexes = ['''(?i)^(quick|folder)key"\s*:\s*"[a-z0-9]{8,20}"$''']

@@ -1,4 +1,4 @@
-import type { PackageView, QueueState, ResolveResponse, SystemInfo } from "./types";
+import type { HostView, PackageView, QueueState, ResolveResponse, SystemInfo } from "./types";
 
 /** Resolve API paths against <base href> so the app works under FERRYARR_URL_BASE. */
 export function apiUrl(path: string): string {
@@ -42,7 +42,15 @@ export const api = {
     links: string[];
     excluded?: Record<string, string[]>;
     start?: boolean;
+    options?: { passwords?: string[]; delete_archives?: boolean };
   }) => request<PackageView>("POST", "api/v1/packages", body),
+  extract: (id: number, passwords?: string[]) =>
+    request<PackageView>(
+      "POST",
+      `api/v1/packages/${id}/extract`,
+      passwords?.length ? { passwords } : undefined,
+    ),
+  hosts: () => request<{ items: HostView[] }>("GET", "api/v1/hosts"),
   packageAction: (id: number, action: "start" | "pause" | "resume" | "retry") =>
     request<PackageView>("POST", `api/v1/packages/${id}/${action}`),
   deletePackage: (id: number, deleteFiles: boolean) =>

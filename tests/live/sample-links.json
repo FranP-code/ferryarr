@@ -1,5 +1,5 @@
 {
-  "_comment": "Public, stable samples for `ferryarr selftest` and `pytest -m live`. Sizes measured with curl -I on 2026-12-10. Each entry: name, url, exact size in bytes, optional expected filename, required (false for hosts known to be flaky).",
+  "_comment": "Public samples for `ferryarr selftest` (the live check) and `pytest -m live`. Each entry: name, host, kind (file | folder | archive), url (or urls for archive volumes), exact size in bytes (folders: the total), count (folders), expected filename, required (false for hosts or third-party links known to be flaky). Archive samples are the `test-assets` release of this repo (tests/fixtures/archives/make.sh; `archive_set` names the password source, see `archive_test_password()` in src/ferryarr/selftest.py). Verified from a residential connection on 2026-12-10; see docs/host-research.md.",
   "samples": [
     {
       "name": "http-content-disposition",
@@ -8,7 +8,7 @@
       "filename": "SHA2-256SUMS",
       "size": 892,
       "required": true,
-      "notes": "GitHub release asset (immutable). Redirects to a signed URL whose path has no filename; the name comes from Content-Disposition. Supports Range."
+      "notes": "GitHub release asset (immutable). Redirects to a signed URL whose path has no filename; the name comes from Content-Disposition."
     },
     {
       "name": "http-range",
@@ -17,7 +17,7 @@
       "filename": "yt-dlp",
       "size": 3012727,
       "required": true,
-      "notes": "GitHub release asset, ~3 MB, Accept-Ranges: bytes, Content-Disposition."
+      "notes": "GitHub release asset, ~3 MB, Accept-Ranges: bytes."
     },
     {
       "name": "http-url-name",
@@ -26,7 +26,154 @@
       "filename": "1Mb.dat",
       "size": 1048576,
       "required": false,
-      "notes": "OVH speed-test file: no Content-Disposition (name from the URL), Accept-Ranges: bytes. Not required: a third-party mirror outside our control."
+      "notes": "No Content-Disposition (name from the URL). A third-party mirror outside our control."
+    },
+    {
+      "name": "archive-rar5-multipart-password",
+      "host": "http",
+      "kind": "archive",
+      "urls": [
+        "https://github.com/FranP-code/ferryarr/releases/download/test-assets/multi5.part1.rar",
+        "https://github.com/FranP-code/ferryarr/releases/download/test-assets/multi5.part2.rar",
+        "https://github.com/FranP-code/ferryarr/releases/download/test-assets/multi5.part3.rar"
+      ],
+      "decoy_passwords": 1,
+      "archive_set": "test-assets",
+      "expect_files": {
+        "Pelicula.2024.LATINO.1080p.mkv": 150000,
+        "Extras/Featurette.mkv": 40000,
+        "readme.txt": 22
+      },
+      "required": true,
+      "notes": "Our own release asset: a 3-volume RAR5 with encrypted headers (-hp). The second password in the list opens it."
+    },
+    {
+      "name": "archive-7z-password",
+      "host": "http",
+      "kind": "archive",
+      "url": "https://github.com/FranP-code/ferryarr/releases/download/test-assets/single.7z",
+      "archive_set": "test-assets",
+      "expect_files": {
+        "Pelicula.2024.LATINO.1080p.mkv": 150000,
+        "Extras/Featurette.mkv": 40000,
+        "readme.txt": 22
+      },
+      "required": true,
+      "notes": "Our own release asset: a 7z with encrypted headers (-mhe=on)."
+    },
+    {
+      "name": "mediafire-file",
+      "host": "mediafire",
+      "url": "https://www.mediafire.com/file/j2tq12gr15jhq2r/MediaFire_Press_Release_-_Free_iPad_App.docx/file",
+      "filename": "MediaFire Press Release - Free iPad App.docx",
+      "size": 233373,
+      "required": true,
+      "notes": "MediaFire's own public press-kit file. The API publishes a sha256, which the plugin verifies."
+    },
+    {
+      "name": "mediafire-folder",
+      "host": "mediafire",
+      "kind": "folder",
+      "url": "https://www.mediafire.com/folder/h2tkt00f7s2sh",
+      "count": 13,
+      "size": 589700,
+      "required": true,
+      "notes": "MediaFire's own 'iOS Update Press Photos' folder: 13 files in 4 subfolders."
+    },
+    {
+      "name": "gdrive-file",
+      "host": "gdrive",
+      "url": "https://drive.google.com/uc?id=0B9P1L--7Wd2vU3VUVlFnbTgtS2c",
+      "filename": "spam.txt",
+      "size": 5,
+      "required": true,
+      "notes": "gdown's own test file."
+    },
+    {
+      "name": "gdrive-folder",
+      "host": "gdrive",
+      "kind": "folder",
+      "url": "https://drive.google.com/drive/folders/1LVNwy88DovNenEQUtCNmiuB6zYnqJXiZ",
+      "count": 1,
+      "size": 4,
+      "required": true,
+      "notes": "A one-file folder from gdown's tests (egg.txt)."
+    },
+    {
+      "name": "gdrive-folder-nested",
+      "host": "gdrive",
+      "kind": "folder",
+      "url": "https://drive.google.com/drive/folders/1oow464Z4Et95RAwtRZn6dLOFb_YYpLwL",
+      "count": 4,
+      "size": 0,
+      "required": false,
+      "notes": "gdown's deep_folder test folder: 4 empty files in nested subfolders."
+    },
+    {
+      "name": "mega-file",
+      "host": "mega",
+      "url": "https://mega.nz/file/34RERBAa#a6hVGOBehv8QCcQ3wINKzxdZKJMEWYbUFjUYh5vsBzU",
+      "filename": "ECAT Past Paper 2012.pdf",
+      "size": 432436,
+      "required": false,
+      "notes": "Third-party public link (megatools download). Not required: it can vanish, and MEGA's anonymous quota depends on the IP."
+    },
+    {
+      "name": "mega-folder",
+      "host": "mega",
+      "kind": "folder",
+      "url": "https://mega.nz/folder/D1wjTIbB#vLzTnfKrN4IXpA7KO_dbpg",
+      "count": 5,
+      "size": 17159008,
+      "required": false,
+      "timeout": 600,
+      "notes": "Third-party public folder of 5 PDFs."
+    },
+    {
+      "name": "pixeldrain-file",
+      "host": "pixeldrain",
+      "url": "https://pixeldrain.com/u/zQbfA7sK",
+      "filename": "DAMI PEN - S.sut",
+      "size": 385024,
+      "required": true,
+      "notes": "Public pixeldrain file (sha256 checked)."
+    },
+    {
+      "name": "pixeldrain-list",
+      "host": "pixeldrain",
+      "kind": "folder",
+      "url": "https://pixeldrain.com/l/A8bgcg3f",
+      "count": 3,
+      "size": 1470464,
+      "required": false,
+      "notes": "Third-party public list."
+    },
+    {
+      "name": "dropbox-file",
+      "host": "dropbox",
+      "url": "https://www.dropbox.com/scl/fi/2rtchqnpmzy90uwa9wwny/DrivAerNetPlusPlus_Cd_8k_Updated.csv?rlkey=vjnjurtxfuqr40zqgupnks8sn&st=6dx1mfct&dl=1",
+      "filename": "DrivAerNetPlusPlus_Cd_8k_Updated.csv",
+      "size": 273749,
+      "required": true,
+      "notes": "Public shared link from a research dataset."
+    },
+    {
+      "name": "onedrive-file",
+      "host": "onedrive",
+      "url": "https://1drv.ms/u/s!AhMqVPD44cDOhkSMHodSH4rhfb5u",
+      "filename": "model_mobilefacenet.pth",
+      "size": 4938364,
+      "required": false,
+      "notes": "Third-party link through OneDrive's undocumented guest-token API: best effort."
+    },
+    {
+      "name": "ytdlp-archiveorg",
+      "host": "ytdlp",
+      "url": "https://archive.org/details/Countdow1960",
+      "filename": "[Countdown Leader_ Technicolor Corporation].mp4",
+      "size": 1471490,
+      "required": false,
+      "notes": "Public-domain Prelinger clip through the yt-dlp fallback (-f b). archive.org mirrors sometimes stall."
     }
   ]
 }

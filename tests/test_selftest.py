@@ -163,10 +163,31 @@ def test_cli_prints_one_json_line_and_exit_code(
 
 
 def test_baked_sample_list_is_valid() -> None:
+    from ferryarr.hosts.base import PluginContext
+    from ferryarr.hosts.registry import Registry, build_plugins
+
     samples = selftest_mod.load_samples(Path(__file__).parent / "live" / "sample-links.json")
-    assert 2 <= len(samples) <= 5
-    assert all(s.size <= 10 * 1024 * 1024 for s in samples)
-    assert all(s.url.startswith("https://") for s in samples)
+    registry = Registry(build_plugins(PluginContext(httpx.AsyncClient())))
+    names = [s.name for s in samples]
+    assert len(names) == len(set(names))
+    for s in samples:
+        assert s.all_urls and all(u.startswith("https://") for u in s.all_urls), s.name
+        assert s.size is None or s.size <= 20 * 1024 * 1024, s.name  # keep the live check quick
+        plugin = registry.find(s.all_urls[0])
+        assert plugin is not None and plugin.name == s.host, (s.name, plugin and plugin.name)
+        if s.kind == "folder":
+            assert s.count is not None and s.size is not None, s.name
+        if s.kind == "archive":
+            assert s.expect_files, s.name
+    hosts = {s.host for s in samples}
+    # every required M2 host has a sample; folder-capable hosts have a folder sample
+    assert {"http", "mediafire", "gdrive", "mega", "pixeldrain", "dropbox", "ytdlp"} <= hosts
+    folders = {s.host for s in samples if s.kind == "folder"}
+    assert {"mediafire", "gdrive", "mega", "pixeldrain"} <= folders
+    archives = [s for s in samples if s.kind == "archive"]
+    assert any(len(s.all_urls) > 1 and any(".part" in u for u in s.all_urls) for s in archives)
+    assert any(s.all_urls[0].endswith(".7z") for s in archives)
+    assert all(s.required for s in archives)
 
 
 def test_httpx_mock_transport_types() -> None:

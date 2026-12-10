@@ -1,0 +1,68 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "files",
+   "chunk_number": "1",
+   "folderkey": "hm236xz1zuyt8",
+   "files": [
+    {
+     "quickkey": "8y72q5duu3xc88a",
+     "hash": "7c02a4ceb0f6a3c33a9f21dd73b6e2c193f0331c6b5c940a05a414f956066ae0",
+     "filename": "Black_Black-Flame.png",
+     "size": "12967",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/png",
+     "links": {
+      "view": "https://www.mediafire.com/view/8y72q5duu3xc88a/Black_Black-Flame.png/file",
+      "normal_download": "https://www.mediafire.com/file/8y72q5duu3xc88a/Black_Black-Flame.png/file"
+     }
+    },
+    {
+     "quickkey": "8kqmxamhkrl9e9h",
+     "hash": "212dd31fc9f3f80f74379c13147bfcf67a0cb66b4ac749806c920a58972d7d5e",
+     "filename": "Blue_Blue-Flame.png",
+     "size": "13496",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/png",
+     "links": {
+      "view": "https://www.mediafire.com/view/8kqmxamhkrl9e9h/Blue_Blue-Flame.png/file",
+      "normal_download": "https://www.mediafire.com/file/8kqmxamhkrl9e9h/Blue_Blue-Flame.png/file"
+     }
+    },
+    {
+     "quickkey": "p9mx1ie94i0w2og",
+     "hash": "97ddcf6d8755adb165601d7dcd877c10c925d25c0a42f9fbd93a8a834b7f2880",
+     "filename": "White_Blue-Flame.png",
+     "size": "13536",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/png",
+     "links": {
+      "view": "https://www.mediafire.com/view/p9mx1ie94i0w2og/White_Blue-Flame.png/file",
+      "normal_download": "https://www.mediafire.com/file/p9mx1ie94i0w2og/White_Blue-Flame.png/file"
+     }
+    },
+    {
+     "quickkey": "meowm1cabrgrio3",
+     "hash": "bcc04243ea56c2e241cb6aa27d67ca7cafe81d7212adafec147f26d98898a19d",
+     "filename": "White_Hollow-Flame.png",
+     "size": "12836",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/png",
+     "links": {
+      "view": "https://www.mediafire.com/view/meowm1cabrgrio3/White_Hollow-Flame.png/file",
+      "normal_download": "https://www.mediafire.com/file/meowm1cabrgrio3/White_Hollow-Flame.png/file"
+     }
+    }
+   ],
+   "more_chunks": "no"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

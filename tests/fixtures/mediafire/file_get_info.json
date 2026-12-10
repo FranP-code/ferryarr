@@ -1,0 +1,20 @@
+{
+ "response": {
+  "action": "file/get_info",
+  "file_info": {
+   "quickkey": "j2tq12gr15jhq2r",
+   "hash": "6df2d9c9552308c8f5c95bd502aeaf67facc9a223491f6a570fa8128a7da7988",
+   "filename": "MediaFire Press Release - Free iPad App.docx",
+   "size": "233373",
+   "privacy": "public",
+   "password_protected": "no",
+   "mimetype": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+   "links": {
+    "normal_download": "https://www.mediafire.com/file/j2tq12gr15jhq2r/MediaFire_Press_Release_-_Free_iPad_App.docx/file"
+   },
+   "ready": "yes"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

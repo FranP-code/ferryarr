@@ -1,0 +1,40 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "files",
+   "chunk_number": "2",
+   "folderkey": "xzbwojivjihy2",
+   "files": [
+    {
+     "quickkey": "q68avlpl7ngqt6h",
+     "hash": "6d711440af0152ee27a4cafd4ab1e2f9a1672a6eb88439fc3e02ed7e45f8bf96",
+     "filename": "x264_launcher.2023-06-24.source.txz.sig2",
+     "size": "849",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "application/pgp-signature",
+     "links": {
+      "normal_download": "https://www.mediafire.com/file/q68avlpl7ngqt6h/x264_launcher.2023-06-24.source.txz.sig2/file"
+     }
+    },
+    {
+     "quickkey": "prgg07uf764ts4c",
+     "hash": "8ae1a9520dc4ab235c6b4e6a4328ed207c293fface733d854b25bf785ec5f1d9",
+     "filename": "x264_launcher.2023-06-24.zip",
+     "size": "124884809",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "application/zip",
+     "links": {
+      "normal_download": "https://www.mediafire.com/file/prgg07uf764ts4c/x264_launcher.2023-06-24.zip/file"
+     }
+    }
+   ],
+   "more_chunks": "no"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}

@@ -10,10 +10,31 @@ on file hosts, so the *arr apps can't grab them on their own.
 
 ## Status
 
-Pre-1.0, built in milestones (see `docs/SPEC.md`). **M1 (foundation)** gives you the download engine
-with plain HTTP(S) links: a queue with concurrency limits, resume after restarts, retries, live
-progress in the web UI, and a `selftest` command. More file hosts and archive extraction come in M2,
-*arr import in M3, the full UI in M4, and Lidarr and ops features in M5.
+Pre-1.0, built in milestones (see `docs/SPEC.md`). **M1 (foundation)** gave the download engine: a queue
+with concurrency limits, resume after restarts, retries, live progress in the web UI and a `selftest`
+command. **M2 (hosts + archives)** adds the file-host plugins below, folder expansion and an online check
+in the link grabber, per-host settings, quota waits, and archive extraction with passwords. *arr import
+comes in M3, the full UI in M4, and Lidarr and ops features in M5.
+
+## Supported hosts
+
+| Host | Files | Folders | Resume | Notes |
+|---|---|---|---|---|
+| Plain HTTP(S) | yes | - | yes | Name from Content-Disposition or the URL. |
+| MediaFire | yes | yes (subfolders) | yes | sha256 checked. Folder downloads run one at a time by default. |
+| Google Drive | yes | yes (subfolders) | yes | Handles the large-file "virus scan" step. "Quota exceeded" waits and retries. |
+| MEGA | yes | yes (subfolders) | yes | Downloads with megatools. Transfer-quota errors wait and retry automatically. Optional account. |
+| pixeldrain | yes | lists | yes | sha256 checked. Optional API key. |
+| Dropbox | shared links | as one zip | yes | |
+| OneDrive (personal) | yes | yes (top level) | yes | Best effort: uses OneDrive's guest web API. sha256 checked when published. |
+| 1fichier | yes | - | yes | Free downloads wait for the 60 s timer; then a 60 min cooldown per IP. Optional API key. |
+| gofile | needs account | needs account | yes | Guests can't list folders: store a premium account token in the host settings. |
+| Anything [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports | yes | playlists | - | Only for URLs no other plugin handles. |
+
+Hosts that need a captcha or an account show a clear "unsupported: captcha" / "needs account" state.
+Archives (zip, 7z, rar, rar5 and multi-part sets) are extracted once every file of a package is done,
+trying the package passwords and then the global password list. See `docs/host-research.md` for how each
+host was verified.
 
 ## Quick start
 
@@ -49,8 +70,9 @@ Then open `http://<host>:8484`, go to **Add**, paste your links, check them and 
 Don't run ferryarr inside a VPN container's network namespace: many file hosts block VPN and
 datacenter IPs.
 
-Check a deployment with the built-in selftest. It reports tool versions, downloads a few public sample
-files, tests the download folder, and makes read-only calls to the configured *arr apps:
+Check a deployment with the built-in selftest. It reports tool versions, downloads public sample files
+and folders from every supported host, extracts sample archives, tests the download folder, and makes
+read-only calls to the configured *arr apps:
 
 ```sh
 docker exec ferryarr ferryarr selftest --json

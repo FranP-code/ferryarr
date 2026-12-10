@@ -1,0 +1,55 @@
+{
+ "response": {
+  "action": "folder/get_content",
+  "folder_content": {
+   "chunk_size": "100",
+   "content_type": "files",
+   "chunk_number": "1",
+   "folderkey": "8a5gfqbkafk0d",
+   "files": [
+    {
+     "quickkey": "479rx8t83bzhqu2",
+     "hash": "b83acbd1fcc16eccf74e72ab7fc01708e22f802d70fef1ed743270c58cfc2284",
+     "filename": "iPad-awesome-button.jpg",
+     "size": "50061",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/jpeg",
+     "links": {
+      "view": "https://www.mediafire.com/view/479rx8t83bzhqu2/iPad-awesome-button.jpg/file",
+      "normal_download": "https://www.mediafire.com/file/479rx8t83bzhqu2/iPad-awesome-button.jpg/file"
+     }
+    },
+    {
+     "quickkey": "07yl8bxnddluq7v",
+     "hash": "57db28dc1d9e59aa00d938957b4c582c48eb08fe424881a36e4a7bcfb68d0516",
+     "filename": "iPad-file-list.jpg",
+     "size": "53540",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/jpeg",
+     "links": {
+      "view": "https://www.mediafire.com/view/07yl8bxnddluq7v/iPad-file-list.jpg/file",
+      "normal_download": "https://www.mediafire.com/file/07yl8bxnddluq7v/iPad-file-list.jpg/file"
+     }
+    },
+    {
+     "quickkey": "duz47q0g3r0c6uj",
+     "hash": "c1aa4b696d1e54585f442427a4e952a0a62f52de617fabdf4d529b0f647174fc",
+     "filename": "iPad-viewing-image.jpg",
+     "size": "66277",
+     "privacy": "public",
+     "password_protected": "no",
+     "mimetype": "image/jpeg",
+     "links": {
+      "view": "https://www.mediafire.com/view/duz47q0g3r0c6uj/iPad-viewing-image.jpg/file",
+      "normal_download": "https://www.mediafire.com/file/duz47q0g3r0c6uj/iPad-viewing-image.jpg/file"
+     }
+    }
+   ],
+   "more_chunks": "no"
+  },
+  "result": "Success",
+  "current_api_version": "1.5"
+ }
+}
