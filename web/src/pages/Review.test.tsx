@@ -76,6 +76,7 @@ function mockFetch(routes: Record<string, (body: unknown) => unknown>) {
       calls.push({ method, url, body });
       const key = Object.keys(routes).find((k) => `${method} ${url}`.includes(k));
       const json = key ? routes[key]?.(body) : {};
+      if (json instanceof Response) return json;
       return new Response(JSON.stringify(json), { status: 200 });
     }),
   );
@@ -167,6 +168,32 @@ describe("Needs review page", () => {
     await user.click(within(box).getByRole("checkbox"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ replace_existing: true });
+    expect(within(box).getByRole("checkbox")).toBeChecked();
+  });
+
+  it("unticks the replace confirmation again when saving it fails", async () => {
+    const movie = review({
+      target: { app: "radarr", id: 1, title: "Big Buck Bunny (2008)" },
+      series_episodes: null,
+      existing_file: { relative_path: "Big.Buck.Bunny.2008.mkv", quality: null, languages: [] },
+      needs_replace_confirmation: true,
+      problems: ["the movie already has a file: confirm the replacement"],
+    });
+    mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () => movie,
+      "PATCH http://localhost:3000/api/v1/packages/3/review": () =>
+        new Response(JSON.stringify({ detail: "nope" }), { status: 409 }),
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[pkg({ import_state: "needs_review" })]} />
+      </ToastProvider>,
+    );
+    const box = await screen.findByTestId("replace-existing");
+    await user.click(within(box).getByRole("checkbox"));
+    await waitFor(() => expect(within(box).getByRole("checkbox")).not.toBeChecked());
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 
   it("has an empty state", () => {

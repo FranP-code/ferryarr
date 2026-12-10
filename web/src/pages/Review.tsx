@@ -73,14 +73,16 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
     };
   }, [app]);
 
-  const act = async (fn: () => Promise<unknown>, ok?: string) => {
+  const act = async (fn: () => Promise<unknown>, ok?: string): Promise<boolean> => {
     setBusy(true);
     try {
       const r = await fn();
       if (r && typeof r === "object" && "files" in r && "problems" in r) setReview(r as ReviewPayload);
       if (ok) toast(ok);
+      return true;
     } catch (e) {
       toast((e as Error).message, "error");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -211,22 +213,31 @@ function ReplaceConfirm({
 }: {
   review: ReviewPayload;
   busy: boolean;
-  onChange: (v: boolean) => void;
+  onChange: (v: boolean) => Promise<boolean>;
 }) {
+  // Optimistic: show the tick right away, then follow the server's value once it reloads.
+  const [checked, setChecked] = useState(review.replace_existing);
+  useEffect(() => setChecked(review.replace_existing), [review.replace_existing]);
   const ex = review.existing_file;
   if (!ex) return null;
   return (
     <label
       className={`flex items-start gap-3 rounded-md border px-3 py-2.5 text-sm ${
-        review.replace_existing ? "border-buoy/60 bg-buoy/10" : "border-haze/50 bg-water/60"
+        checked ? "border-buoy/60 bg-buoy/10" : "border-haze/50 bg-water/60"
       }`}
       data-testid="replace-existing"
     >
       <input
         type="checkbox"
-        checked={review.replace_existing}
+        checked={checked}
         disabled={busy}
-        onChange={(e) => onChange(e.target.checked)}
+        onChange={(e) => {
+          const v = e.target.checked;
+          setChecked(v);
+          onChange(v).then((ok) => {
+            if (!ok) setChecked(!v);
+          });
+        }}
         className="mt-0.5 h-4 w-4 accent-[var(--color-buoy)]"
       />
       <span>
