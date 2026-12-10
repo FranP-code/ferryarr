@@ -1,0 +1,207 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/franp-code/ferryarr
+  # The commit baked into the image: the PR head sha on pull requests (not the merge sha).
+  COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv python install 3.13
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: ./scripts/verify.sh
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " $tarball\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+          sudo install gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Scan the full history
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ferryarr:e2e
+          build-args: |
+            FERRYARR_COMMIT=${{ env.COMMIT_SHA }}
+            FERRYARR_VERSION=0.0.0-e2e
+          cache-from: type=gha,scope=image-amd64
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv python install 3.13 && uv sync --frozen
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install Playwright
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Run the e2e stack (API driver, restart mid-download, Playwright, selftest)
+        env:
+          FERRYARR_IMAGE: ferryarr:e2e
+          EXPECT_COMMIT: ${{ env.COMMIT_SHA }}
+        run: ./tests/e2e/run.sh
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Decide tags, platforms and version
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          push=true
+          platforms=linux/amd64
+          version=0.0.0-dev
+          tags=""
+          if [[ "$EVENT" == "pull_request" ]]; then
+            version="0.0.0-pr.${PR_NUMBER}"
+            tags="$IMAGE:pr-${PR_NUMBER}"
+            # Fork PRs can't (and mustn't) push: build only.
+            if [[ "$PR_REPO" != "$REPO" ]]; then push=false; fi
+          elif [[ "$REF" == refs/tags/v* ]]; then
+            if [[ ! "$REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              echo "tag $REF_NAME is not vX.Y.Z" >&2; exit 1
+            fi
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            tags="$IMAGE:$version,$IMAGE:$minor,$IMAGE:latest"
+            platforms=linux/amd64,linux/arm64
+          elif [[ "$REF" == refs/heads/main ]]; then
+            tags="$IMAGE:edge,$IMAGE:sha-${COMMIT_SHA:0:7}"
+            version="0.0.0-edge.${COMMIT_SHA:0:7}"
+          else
+            # workflow_dispatch on another branch: build only.
+            push=false
+            tags="$IMAGE:dispatch"
+          fi
+          {
+            echo "push=$push"
+            echo "platforms=$platforms"
+            echo "version=$version"
+            echo "tags=$tags"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+          echo "push=$push platforms=$platforms version=$version tags=$tags commit=$COMMIT_SHA"
+      - uses: docker/setup-qemu-action@v4
+        if: contains(steps.plan.outputs.platforms, 'arm64')
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: steps.plan.outputs.push == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ steps.plan.outputs.platforms }}
+          push: ${{ steps.plan.outputs.push == 'true' }}
+          tags: ${{ steps.plan.outputs.tags }}
+          build-args: |
+            FERRYARR_COMMIT=${{ env.COMMIT_SHA }}
+            FERRYARR_VERSION=${{ steps.plan.outputs.version }}
+            FERRYARR_BUILD_DATE=${{ steps.plan.outputs.build_date }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ env.COMMIT_SHA }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha,scope=image-${{ contains(steps.plan.outputs.platforms, 'arm64') && 'multi' || 'amd64' }}
+          cache-to: type=gha,mode=max,scope=image-${{ contains(steps.plan.outputs.platforms, 'arm64') && 'multi' || 'amd64' }}
+      - name: Check the pushed image carries the commit
+        if: steps.plan.outputs.push == 'true'
+        env:
+          TAGS: ${{ steps.plan.outputs.tags }}
+        run: |
+          set -euo pipefail
+          ref="${TAGS%%,*}"
+          docker pull -q "$ref"
+          got="$(docker run --rm --entrypoint printenv "$ref" FERRYARR_COMMIT)"
+          echo "image $ref commit=$got digest=${{ steps.build.outputs.digest }}"
+          test "$got" = "$COMMIT_SHA"
+          {
+            echo "### Image"
+            echo "- tags: \`$TAGS\`"
+            echo "- digest: \`${{ steps.build.outputs.digest }}\`"
+            echo "- commit: \`$got\`"
+          } >> "$GITHUB_STEP_SUMMARY"
