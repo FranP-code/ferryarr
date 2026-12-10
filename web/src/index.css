@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+/* Harbour at night: deep water, hull, rope; buoy amber for actions, tide for progress, flare for errors. */
+@theme {
+  --color-water: #0e1b22;
+  --color-hull: #15262e;
+  --color-hull-2: #1b3039;
+  --color-rope: #29434e;
+  --color-mist: #8aa3a6;
+  --color-foam: #e4ede8;
+  --color-buoy: #f0a53a;
+  --color-buoy-ink: #2a1a04;
+  --color-tide: #4fb3a3;
+  --color-flare: #e5654f;
+  --color-haze: #7f8fb8;
+
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-water text-foam font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+    font-feature-settings: "tnum" 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-buoy);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+@utility condensed {
+  font-stretch: 72%;
+  letter-spacing: 0.005em;
+}
+
+@utility wide {
+  font-stretch: 112%;
+}
+
+/* The waterline: tide fill, with a small amber wake at the leading edge while moving. */
+.waterline {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--color-rope) 70%, transparent);
+  overflow: hidden;
+}
+.waterline > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--color-tide);
+  border-radius: 3px;
+  transition: width 0.45s linear;
+}
+.waterline[data-moving="true"] > span::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  background: var(--color-buoy);
+  border-radius: 0 3px 3px 0;
+}
+.waterline[data-state="failed"] > span,
+.waterline[data-state="offline"] > span {
+  background: var(--color-flare);
+}
+.waterline[data-state="paused"] > span,
+.waterline[data-state="waiting"] > span {
+  background: var(--color-haze);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waterline > span {
+    transition: none;
+  }
+}

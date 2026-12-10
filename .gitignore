@@ -28,3 +28,4 @@ test-results/
 .DS_Store
 .idea/
 .vscode/
+tests/e2e/.state/

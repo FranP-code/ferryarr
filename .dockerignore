@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.dev
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+web/node_modules
+web/dist
+web/playwright-report
+web/test-results
+docs
+tests
+!tests/live/sample-links.json
+*.md
+!README.md

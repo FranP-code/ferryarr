@@ -1,0 +1,32 @@
+{
+  "_comment": "Public, stable samples for `ferryarr selftest` and `pytest -m live`. Sizes measured with curl -I on 2026-12-10. Each entry: name, url, exact size in bytes, optional expected filename, required (false for hosts known to be flaky).",
+  "samples": [
+    {
+      "name": "http-content-disposition",
+      "host": "http",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2024.12.23/SHA2-256SUMS",
+      "filename": "SHA2-256SUMS",
+      "size": 892,
+      "required": true,
+      "notes": "GitHub release asset (immutable). Redirects to a signed URL whose path has no filename; the name comes from Content-Disposition. Supports Range."
+    },
+    {
+      "name": "http-range",
+      "host": "http",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2024.12.23/yt-dlp",
+      "filename": "yt-dlp",
+      "size": 3012727,
+      "required": true,
+      "notes": "GitHub release asset, ~3 MB, Accept-Ranges: bytes, Content-Disposition."
+    },
+    {
+      "name": "http-url-name",
+      "host": "http",
+      "url": "https://proof.ovh.net/files/1Mb.dat",
+      "filename": "1Mb.dat",
+      "size": 1048576,
+      "required": false,
+      "notes": "OVH speed-test file: no Content-Disposition (name from the URL), Accept-Ranges: bytes. Not required: a third-party mirror outside our control."
+    }
+  ]
+}
