@@ -78,12 +78,28 @@ test("pause, resume, retry, reorder and remove packages from the queue", async (
     const top = await page.getByTestId("package").first().boundingBox();
     await page.mouse.move((top?.x ?? 0) + 40, (top?.y ?? 0) + 8, { steps: 8 });
     await page.mouse.up();
-    // HTML5 DnD from synthetic mouse events isn't reliable in every Chromium: fall back to the keyboard handle.
-    if (!(await page.getByTestId("package").first().textContent())?.includes(`Q-A ${tag}`)) {
+    // HTML5 DnD from synthetic mouse events isn't reliable in every Chromium (and finished packages from
+    // earlier specs can sit in between): fall back to the keyboard handle, one step at a time.
+    const first = page.getByTestId("package").first();
+    for (let i = 0; i < 20 && !(await first.textContent())?.includes(`Q-A ${tag}`); i++) {
+      const before = await a.getAttribute("data-package-id");
+      const index = await page
+        .getByTestId("package")
+        .evaluateAll((els, id) => els.findIndex((el) => el.getAttribute("data-package-id") === id), before);
       await a.getByTestId("drag-handle").focus();
       await page.keyboard.press("ArrowUp");
+      await expect
+        .poll(() =>
+          page
+            .getByTestId("package")
+            .evaluateAll(
+              (els, id) => els.findIndex((el) => el.getAttribute("data-package-id") === id),
+              before,
+            ),
+        )
+        .toBeLessThan(index);
     }
-    await expect(page.getByTestId("package").first()).toContainText(`Q-A ${tag}`);
+    await expect(first).toContainText(`Q-A ${tag}`);
   }
 
   // Remove both, deleting the files.

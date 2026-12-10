@@ -111,8 +111,17 @@ test("Needs review: pick the episode in the UI, then import", async ({ page, bas
   await expect(review).toHaveCount(0, { timeout: 120_000 }); // leaves Needs review once imported
   await expect.poll(episodesWithFile, { timeout: 30_000 }).toContain("1x5");
   const api = await (await import("./helpers")).appApi(baseURL);
-  const items = (await (await api.get("api/v1/history/packages?filter=imported&q=especial")).json()).items;
-  expect(items[0].import_files[0].imported_path).toContain("/data/tv/Superman (1941)/");
+  // ferryarr confirms the import through Sonarr's history after the file lands: poll until it's recorded.
+  await expect
+    .poll(
+      async () => {
+        const r = await api.get("api/v1/history/packages?filter=imported&q=especial");
+        const items = (await r.json()).items as { import_files: { imported_path: string | null }[] }[];
+        return items[0]?.import_files?.[0]?.imported_path ?? "";
+      },
+      { timeout: 60_000 },
+    )
+    .toContain("/data/tv/Superman (1941)/");
 });
 
 test("Replace an existing movie file only after the explicit confirmation", async ({ page }) => {
