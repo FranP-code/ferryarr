@@ -3,7 +3,9 @@
 It (a) reports tool versions, (b) downloads each sample into ``<DOWNLOAD_DIR>/.selftest/<run-id>/`` and
 checks name and size (folders: file count and total size), (c) extracts the archive samples and checks the
 extracted files, (d) does a write/rename test in the download dir, (e) calls read-only GET endpoints on each
-configured *arr app, (f) deletes its run dir and (g) prints ``{ok, checks: [{name, ok, detail, seconds,
+configured *arr app (system/status; Radarr and Sonarr also rootfolder, qualityprofile, language with the
+configured import language, and manualimport on a run-dir folder holding one generated release file),
+(f) deletes its run dir and (g) prints ``{ok, checks: [{name, ok, detail, seconds,
 required}], ...}``. ``ok`` is true only when every required check passed.
 """
 
@@ -16,7 +18,7 @@ import shutil
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -221,7 +223,10 @@ async def run_selftest(settings: Settings, samples: Path | None = None) -> Repor
                 status = await client.system_status()
                 return True, f"{status.get('appName') or app} {status.get('version')}"
 
-        checks.append(await _timed(f"arr:{app}", arr_check, timeout=60))
+        status_check = await _timed(f"arr:{app}", arr_check, timeout=60)
+        checks.append(status_check)
+        if app in IMPORT_APPS:
+            checks.extend(await arr_import_checks(app, settings, run_dir, reachable=status_check.ok))
 
     # cleanup
     async def cleanup() -> tuple[bool, str]:
@@ -236,6 +241,72 @@ async def run_selftest(settings: Settings, samples: Path | None = None) -> Repor
 
     ok = all(c.ok for c in checks if c.required)
     return Report(ok=ok, version=info.version, commit=info.commit, run_id=run_id, checks=checks)
+
+
+IMPORT_APPS: tuple[ArrApp, ...] = ("radarr", "sonarr")
+# One tiny stand-in "video" per app, named like a real release. The *arr lists and parses it by name (it
+# reads no media info for this): verified against Radarr 6.4 and Sonarr 4.0.
+SELFTEST_RELEASES: dict[str, str] = {
+    "radarr": "Ferryarr.Selftest.2024.1080p.WEB-DL.Latino.x264-FERRYARR.mkv",
+    "sonarr": "Ferryarr.Selftest.S01E02.1080p.WEB-DL.Latino.x264-FERRYARR.mkv",
+}
+
+
+async def arr_import_checks(
+    app: ArrApp, settings: Settings, run_dir: Path, *, reachable: bool
+) -> list[Check]:
+    """``rootfolder``, ``qualityprofile``, ``language`` (the configured import language must exist, by name)
+    and ``manualimport`` (a GET on a folder holding one generated release file: it must be listed and
+    parsed). Read-only: nothing is imported."""
+    names = ("rootfolder", "qualityprofile", "language", "manualimport")
+    if not reachable:
+        return [Check(f"arr:{app}:{n}", False, f"{app} is not reachable", 0.0) for n in names]
+    language = settings.default_language
+    folder = run_dir / f"manualimport-{app}"
+
+    async def with_client(fn: Callable[[Any], Awaitable[tuple[bool, str]]]) -> tuple[bool, str]:
+        async with ArrClient.from_settings(app, settings, readonly=True) as client:
+            return await fn(client)
+
+    async def rootfolder(c: Any) -> tuple[bool, str]:
+        roots = await c.root_folders()
+        paths = [f"{r.get('path')}{'' if r.get('accessible', True) else ' (not accessible)'}" for r in roots]
+        return bool(roots), (f"{len(roots)}: {', '.join(paths)}" if roots else "no root folder configured")
+
+    async def qualityprofile(c: Any) -> tuple[bool, str]:
+        profiles = await c.quality_profiles()
+        names_ = [str(p.get("name")) for p in profiles]
+        return bool(profiles), f"{len(profiles)}: {', '.join(names_)}" if profiles else "no quality profile"
+
+    async def lang(c: Any) -> tuple[bool, str]:
+        found = await c.language_by_name(language)
+        return True, f"{found['name']} (id {found['id']})"
+
+    async def manualimport(c: Any) -> tuple[bool, str]:
+        name = SELFTEST_RELEASES[app]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(secrets.token_bytes(4096))
+        arr_folder = c.arr_path(str(folder))
+        items = await c.manual_import_scan(arr_folder)
+        item = next((i for i in items if PurePosixPath(str(i.get("path", ""))).name == name), None)
+        if item is None:
+            return False, (
+                f"{app} listed {len(items)} file(s) in {arr_folder}, not {name}: does {app} see the download "
+                "dir at the same path? (FERRYARR_ARR_PATH_MAP)"
+            )
+        quality = ((item.get("quality") or {}).get("quality") or {}).get("name")
+        langs = ", ".join(str(x.get("name")) for x in item.get("languages") or []) or "none"
+        rejections = ", ".join(str(r.get("reason")) for r in item.get("rejections") or []) or "none"
+        return bool(quality), f"parsed {name}: quality {quality}, languages {langs}, rejections {rejections}"
+
+    out = []
+    for n, fn in zip(names, (rootfolder, qualityprofile, lang, manualimport), strict=True):
+
+        async def run(fn: Callable[[Any], Awaitable[tuple[bool, str]]] = fn) -> tuple[bool, str]:
+            return await with_client(fn)
+
+        out.append(await _timed(f"arr:{app}:{n}", run, timeout=60))
+    return out
 
 
 def _slug(name: str) -> str:

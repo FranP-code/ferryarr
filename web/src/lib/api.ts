@@ -1,4 +1,21 @@
-import type { HostView, PackageView, QueueState, ResolveResponse, SystemInfo } from "./types";
+import type {
+  ArrApp,
+  HostView,
+  PackageView,
+  QueueState,
+  ResolveResponse,
+  ReviewPayload,
+  SystemInfo,
+  TargetItem,
+} from "./types";
+
+export interface ReviewFilePatch {
+  path: string;
+  excluded?: boolean;
+  episode_ids?: number[];
+  language?: string;
+  quality?: string;
+}
 
 /** Resolve API paths against <base href> so the app works under FERRYARR_URL_BASE. */
 export function apiUrl(path: string): string {
@@ -42,8 +59,31 @@ export const api = {
     links: string[];
     excluded?: Record<string, string[]>;
     start?: boolean;
-    options?: { passwords?: string[]; delete_archives?: boolean };
+    options?: { passwords?: string[]; delete_archives?: boolean; language?: string };
+    target?: { app: ArrApp; id: number };
   }) => request<PackageView>("POST", "api/v1/packages", body),
+  library: (app: ArrApp, q = "", refresh = false) =>
+    request<{ items: TargetItem[] }>(
+      "GET",
+      `api/v1/targets/${app}/library?q=${encodeURIComponent(q)}${refresh ? "&refresh=true" : ""}`,
+    ),
+  lookup: (app: ArrApp, term: string) =>
+    request<{ items: TargetItem[] }>("GET", `api/v1/targets/${app}/lookup?term=${encodeURIComponent(term)}`),
+  addTarget: (app: ArrApp, body: { tmdb_id?: number; tvdb_id?: number }) =>
+    request<{ added: boolean; item: TargetItem }>("POST", `api/v1/targets/${app}`, body),
+  setTarget: (id: number, target: { app: ArrApp; id: number } | null) =>
+    request<PackageView>("PUT", `api/v1/packages/${id}/target`, target ?? { app: null }),
+  reviewList: () => request<{ items: PackageView[] }>("GET", "api/v1/review"),
+  review: (id: number) => request<ReviewPayload>("GET", `api/v1/packages/${id}/review`),
+  patchReview: (id: number, body: { files?: ReviewFilePatch[]; replace_existing?: boolean }) =>
+    request<ReviewPayload>("PATCH", `api/v1/packages/${id}/review`, body),
+  importPackage: (id: number, replaceExisting?: boolean) =>
+    request<PackageView>(
+      "POST",
+      `api/v1/packages/${id}/import`,
+      replaceExisting === undefined ? undefined : { replace_existing: replaceExisting },
+    ),
+  rescan: (id: number) => request<PackageView>("POST", `api/v1/packages/${id}/rescan`),
   extract: (id: number, passwords?: string[]) =>
     request<PackageView>(
       "POST",

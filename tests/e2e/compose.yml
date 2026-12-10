@@ -1,5 +1,7 @@
 # CI e2e stack. ferryarr runs exactly like in an *arr compose stack (non-root, group_add, bind mounts),
-# next to a fake file host (plain HTTP plus emulated MediaFire and Google Drive endpoints). M3 adds the real Radarr/Sonarr services here, sharing the `data` mount.
+# next to a fake file host (plain HTTP plus emulated MediaFire and Google Drive endpoints) and the real
+# Radarr and Sonarr (pinned linuxserver images). All three share the same `/data` bind mount, at the same
+# path, so an import is a rename. API keys come from run.sh (generated per run, never committed).
 name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}
 
 services:
@@ -19,6 +21,10 @@ services:
       - FERRYARR_LOG_LEVEL=info
       # Host plugin APIs pointed at the fake host's emulated MediaFire and Google Drive.
       - 'FERRYARR_HOST_BASE_URLS={"mediafire": "http://fakehost:8080/mediafire", "gdrive": "http://fakehost:8080/gdrive"}'
+      - FERRYARR_RADARR_URL=http://radarr:7878
+      - FERRYARR_RADARR_API_KEY=${E2E_RADARR_API_KEY:-}
+      - FERRYARR_SONARR_URL=http://sonarr:8989
+      - FERRYARR_SONARR_API_KEY=${E2E_SONARR_API_KEY:-}
     ports: ["${E2E_BIND:-127.0.0.1}:${FERRYARR_E2E_PORT:-28484}:8484"]
     volumes:
       - ${E2E_STATE_DIR:-./.state}/config:/config
@@ -26,7 +32,53 @@ services:
     depends_on:
       fakehost:
         condition: service_healthy
+      radarr:
+        condition: service_healthy
+      sonarr:
+        condition: service_healthy
     restart: "no"
+
+  radarr:
+    image: ${RADARR_IMAGE:-lscr.io/linuxserver/radarr:6.4.4.10685-ls327}
+    container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-radarr
+    environment:
+      - PUID=1000
+      - PGID=10000          # the shared media group ferryarr also has (group_add)
+      - UMASK=002
+      - TZ=Etc/UTC
+      - RADARR__AUTH__APIKEY=${E2E_RADARR_API_KEY:-}
+      - RADARR__AUTH__METHOD=External
+      - RADARR__LOG__ANALYTICSENABLED=False
+    ports: ["${E2E_BIND:-127.0.0.1}:${RADARR_E2E_PORT:-27878}:7878"]
+    volumes:
+      - ${E2E_STATE_DIR:-./.state}/radarr:/config
+      - ${E2E_STATE_DIR:-./.state}/data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:7878/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  sonarr:
+    image: ${SONARR_IMAGE:-lscr.io/linuxserver/sonarr:4.0.20.3014-ls8}
+    container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-sonarr
+    environment:
+      - PUID=1000
+      - PGID=10000
+      - UMASK=002
+      - TZ=Etc/UTC
+      - SONARR__AUTH__APIKEY=${E2E_SONARR_API_KEY:-}
+      - SONARR__AUTH__METHOD=External
+      - SONARR__LOG__ANALYTICSENABLED=False
+    ports: ["${E2E_BIND:-127.0.0.1}:${SONARR_E2E_PORT:-28989}:8989"]
+    volumes:
+      - ${E2E_STATE_DIR:-./.state}/sonarr:/config
+      - ${E2E_STATE_DIR:-./.state}/data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8989/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
 
   fakehost:
     image: ${PYTHON_IMAGE:-python:3.13-slim-trixie}

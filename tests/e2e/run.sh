@@ -4,12 +4,20 @@
 #   E2E_HOST              where the published ports are reachable from here (default 127.0.0.1)
 #   EXPECT_COMMIT         commit /api/system must report (optional)
 #   SKIP_PLAYWRIGHT=1     skip the UI smoke
+# M3: the stack includes the real Radarr and Sonarr (tests/e2e/compose.yml). Their API keys are generated here
+# for each run. The test videos (a few seconds, ffmpeg) are generated into a fake-host assets dir.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ferryarr-e2e}"
 export FERRYARR_E2E_PORT="${FERRYARR_E2E_PORT:-28484}"
 export FAKEHOST_E2E_PORT="${FAKEHOST_E2E_PORT:-28080}"
+export RADARR_E2E_PORT="${RADARR_E2E_PORT:-27878}"
+export SONARR_E2E_PORT="${SONARR_E2E_PORT:-28989}"
+# Fresh *arr API keys per run (32 hex chars, generated, never written to the repo).
+E2E_RADARR_API_KEY="${E2E_RADARR_API_KEY:-$(python3 -c 'import secrets; print(secrets.token_hex(16))')}"
+E2E_SONARR_API_KEY="${E2E_SONARR_API_KEY:-$(python3 -c 'import secrets; print(secrets.token_hex(16))')}"
+export E2E_RADARR_API_KEY E2E_SONARR_API_KEY
 E2E_HOST="${E2E_HOST:-127.0.0.1}"
 DC=(docker ${DOCKER_CONTEXT:+--context "$DOCKER_CONTEXT"} compose -f tests/e2e/compose.yml)
 
@@ -17,9 +25,18 @@ DC=(docker ${DOCKER_CONTEXT:+--context "$DOCKER_CONTEXT"} compose -f tests/e2e/c
 # mount" case. When the docker host is remote, E2E_STATE_DIR must already exist there.
 if [[ -z "${DOCKER_CONTEXT:-}" ]]; then
   export E2E_STATE_DIR="${E2E_STATE_DIR:-$PWD/tests/e2e/.state}"
-  rm -rf "$E2E_STATE_DIR"
-  mkdir -p "$E2E_STATE_DIR/config" "$E2E_STATE_DIR/data"
-  chmod 0777 "$E2E_STATE_DIR/config" "$E2E_STATE_DIR/data"
+  if [[ -d "$E2E_STATE_DIR" ]]; then
+    # The *arr containers leave root/1000-owned files behind: remove them from inside a container.
+    docker run --rm -v "$E2E_STATE_DIR:/s" "${PYTHON_IMAGE:-python:3.13-slim-trixie}" sh -c 'rm -rf /s/* /s/.[!.]*' || true
+    rm -rf "$E2E_STATE_DIR"
+  fi
+  mkdir -p "$E2E_STATE_DIR"/{config,radarr,sonarr} "$E2E_STATE_DIR"/data/{movies,tv,downloads/ferryarr}
+  chmod -R 0777 "$E2E_STATE_DIR"
+  # Fake-host assets: the test archives plus the generated test videos.
+  export E2E_ASSETS_DIR="${E2E_ASSETS_DIR:-$PWD/tests/e2e/.state/assets}"
+  mkdir -p "$E2E_ASSETS_DIR"
+  cp tests/fixtures/archives/* "$E2E_ASSETS_DIR/" 2>/dev/null || true
+  ./tests/e2e/make-media.sh "$E2E_ASSETS_DIR"
 fi
 
 cleanup() {
@@ -42,6 +59,11 @@ echo "==> container identity"
 echo "==> API driver"
 COMPOSE="${DC[*]}" E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT" FAKEHOST_PUBLIC="http://$E2E_HOST:$FAKEHOST_E2E_PORT" \
   uv run --frozen python -m tests.e2e.driver
+
+echo "==> *arr import (real Radarr + Sonarr)"
+COMPOSE="${DC[*]}" E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT" \
+  RADARR_PUBLIC="http://$E2E_HOST:$RADARR_E2E_PORT" SONARR_PUBLIC="http://$E2E_HOST:$SONARR_E2E_PORT" \
+  uv run --frozen python -m tests.e2e.arr_driver
 
 if [[ "${SKIP_PLAYWRIGHT:-0}" != "1" ]]; then
   echo "==> Playwright smoke"
@@ -75,6 +97,11 @@ assert r["ok"] is True, r
 names = {c["name"] for c in r["checks"]}
 assert {"tool:megadl", "tool:7z", "tool:unrar", "tool:yt_dlp", "download_dir", "sample:fake-cd", "sample:fake-range",
         "sample:fake-mediafire-folder", "sample:fake-rar5-multipart", "sample:fake-7z-split", "cleanup"} <= names, names
+for app in ("radarr", "sonarr"):
+    for n in ("", ":rootfolder", ":qualityprofile", ":language", ":manualimport"):
+        c = next(c for c in r["checks"] if c["name"] == f"arr:{app}{n}")
+        assert c["ok"] and c["required"], c
+        print("  " + c["name"] + ": " + c["detail"])
 assert all(c["required"] for c in r["checks"] if c["name"].startswith("tool:")), "image tools must be required"
 exp = os.environ.get("EXPECT_COMMIT")
 assert not exp or r["commit"] == exp, (r["commit"], exp)

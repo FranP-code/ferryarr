@@ -1,0 +1,51 @@
+{
+ "name": "ManualImport",
+ "commandName": "Manual Import",
+ "message": "Failed",
+ "body": {
+  "files": [
+   {
+    "path": "/data/downloads/ferryarr/nope/x.mkv",
+    "quality": {
+     "quality": {
+      "id": 5,
+      "name": "WEBDL-720p",
+      "source": "webdl",
+      "resolution": 720,
+      "modifier": "none"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "languages": [],
+    "indexerFlags": 0,
+    "movieId": 1
+   }
+  ],
+  "sendUpdatesToClient": true,
+  "requiresDiskAccess": true,
+  "importMode": "move",
+  "updateScheduledTask": true,
+  "isExclusive": false,
+  "isTypeExclusive": false,
+  "isLongRunning": false,
+  "name": "ManualImport",
+  "trigger": "manual",
+  "suppressMessages": false
+ },
+ "priority": "high",
+ "status": "failed",
+ "result": "unknown",
+ "queued": "2026-12-10T19:12:33Z",
+ "started": "2026-12-10T19:12:33Z",
+ "duration": "00:00:00.0090174",
+ "exception": "System.IO.FileNotFoundException: File doesn't exist: /data/downloads/ferryarr/nope/x.mkv",
+ "trigger": "manual",
+ "stateChangeTime": "2026-12-10T19:12:33Z",
+ "sendUpdatesToClient": true,
+ "updateScheduledTask": true,
+ "id": 22
+}

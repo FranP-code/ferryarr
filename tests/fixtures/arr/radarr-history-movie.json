@@ -1,0 +1,117 @@
+[
+ {
+  "movieId": 1,
+  "sourceTitle": "Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW",
+  "languages": [
+   {
+    "id": 37,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 20,
+    "name": "Bluray-480p",
+    "source": "bluray",
+    "resolution": 480,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:12:17Z",
+  "eventType": "downloadFolderImported",
+  "data": {
+   "fileId": "2",
+   "droppedPath": "/data/downloads/ferryarr/5-fresh/Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+   "importedPath": "/data/movies/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+   "downloadClient": null,
+   "downloadClientName": null,
+   "releaseGroup": null,
+   "customFormatScore": "0",
+   "size": "899421",
+   "indexerFlags": "0"
+  },
+  "id": 3
+ },
+ {
+  "movieId": 1,
+  "sourceTitle": "/data/movies/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+  "languages": [
+   {
+    "id": 37,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "webdl",
+    "resolution": 720,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:12:17Z",
+  "eventType": "movieFileDeleted",
+  "data": {
+   "reason": "Upgrade",
+   "releaseGroup": "FERRY",
+   "size": "134691",
+   "indexerFlags": "0"
+  },
+  "id": 2
+ },
+ {
+  "movieId": 1,
+  "sourceTitle": "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY",
+  "languages": [
+   {
+    "id": 37,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "webdl",
+    "resolution": 720,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "customFormatScore": 0,
+  "qualityCutoffNotMet": false,
+  "date": "2026-12-10T19:08:34Z",
+  "eventType": "downloadFolderImported",
+  "data": {
+   "fileId": "1",
+   "droppedPath": "/data/downloads/ferryarr/1-big-buck-bunny/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+   "importedPath": "/data/movies/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+   "downloadClient": null,
+   "downloadClientName": null,
+   "releaseGroup": "FERRY",
+   "customFormatScore": "0",
+   "size": "134691",
+   "indexerFlags": "0"
+  },
+  "id": 1
+ }
+]

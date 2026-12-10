@@ -30,6 +30,7 @@ export interface FileView {
   wait_reason: string | null;
   last_error: string | null;
   range_restarts: number;
+  import_state?: ImportState;
 }
 
 export interface LinkView {
@@ -76,6 +77,98 @@ export interface ExtractEvent {
   percent: number;
 }
 
+export type ImportState =
+  | "none"
+  | "pending"
+  | "needs_review"
+  | "importing"
+  | "imported"
+  | "partial"
+  | "failed";
+
+export type ArrApp = "radarr" | "sonarr";
+
+export interface TargetRef {
+  app: ArrApp;
+  id: number;
+  title: string | null;
+}
+
+export interface ImportSummary {
+  files: number;
+  imported: number;
+  failed: number;
+  reasons: string[];
+  error: string | null;
+  needs_replace_confirmation: boolean;
+  cleaned?: boolean | null;
+}
+
+/** A library or lookup item from GET /api/v1/targets/{app}/library|lookup. */
+export interface TargetItem {
+  app: ArrApp;
+  id: number | null;
+  title: string;
+  year: number | null;
+  tmdb_id?: number | null;
+  tvdb_id?: number | null;
+  in_library: boolean;
+  has_file?: boolean;
+  file?: {
+    quality: string | null;
+    languages: string[];
+    size: number | null;
+    relative_path: string | null;
+  } | null;
+  episode_files?: number | null;
+  episodes?: number | null;
+}
+
+export interface ReviewEpisode {
+  id: number;
+  season: number;
+  episode: number;
+  absolute: number | null;
+  title: string | null;
+  has_file: boolean;
+}
+
+export interface ReviewFile {
+  path: string;
+  relative_path: string;
+  size: number;
+  quality_name: string | null;
+  languages: { id: number; name: string }[];
+  parsed_languages: string[];
+  rejections: string[];
+  excluded: boolean;
+  exclude_reason: string | null;
+  manual: boolean;
+  state: string;
+  parsed_movie?: { id: number | null; title: string | null; year: number | null } | null;
+  episodes?: ReviewEpisode[];
+  episode_source?: string | null;
+  episode_guess?: string | null;
+  imported_path?: string;
+  error?: string;
+}
+
+export interface ReviewPayload {
+  package_id: number;
+  name: string;
+  import_state: ImportState;
+  target: TargetRef | null;
+  language: { id: number; name: string } | null;
+  existing_file: { relative_path: string | null; quality: string | null; languages: string[] } | null;
+  replace_existing: boolean;
+  needs_replace_confirmation: boolean;
+  files: ReviewFile[];
+  series_episodes: ReviewEpisode[] | null;
+  problems: string[];
+  command: { status: string; message: string | null } | null;
+  error: string | null;
+}
+
 export interface PackageView {
   id: number;
   name: string;
@@ -93,6 +186,9 @@ export interface PackageView {
   files: FileView[];
   post_state?: PostState;
   post_detail?: PostDetail;
+  target?: TargetRef | null;
+  import_state?: ImportState;
+  import_summary?: ImportSummary | null;
   options?: Record<string, unknown>;
   created_at: string;
   finished_at: string | null;

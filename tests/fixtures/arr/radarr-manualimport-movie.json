@@ -1,0 +1,101 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/1-big-buck-bunny/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+  "relativePath": "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+  "name": "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY",
+  "size": 134691,
+  "movie": {
+   "title": "Big Buck Bunny",
+   "status": "released",
+   "year": 2008,
+   "path": "/data/movies/Big Buck Bunny (2008)",
+   "qualityProfileId": 1,
+   "movieFileId": 0,
+   "monitored": true,
+   "minimumAvailability": "released",
+   "isAvailable": true,
+   "tmdbId": 10378,
+   "id": 1
+  },
+  "releaseGroup": "FERRY",
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "webdl",
+    "resolution": 720,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 3,
+    "name": "Spanish"
+   }
+  ],
+  "qualityWeight": 16,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Sample",
+    "type": "permanent"
+   }
+  ],
+  "id": 1013897626
+ },
+ {
+  "path": "/data/downloads/ferryarr/1-big-buck-bunny/Big.Buck.Bunny.2008.1080p.Sample.mkv",
+  "relativePath": "Big.Buck.Bunny.2008.1080p.Sample.mkv",
+  "name": "Big.Buck.Bunny.2008.1080p.Sample",
+  "size": 20000,
+  "movie": {
+   "title": "Big Buck Bunny",
+   "status": "released",
+   "year": 2008,
+   "path": "/data/movies/Big Buck Bunny (2008)",
+   "qualityProfileId": 1,
+   "movieFileId": 0,
+   "monitored": true,
+   "minimumAvailability": "released",
+   "isAvailable": true,
+   "tmdbId": 10378,
+   "id": 1
+  },
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "webdl",
+    "resolution": 720,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 3,
+    "name": "Spanish"
+   }
+  ],
+  "qualityWeight": 16,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Sample",
+    "type": "permanent"
+   }
+  ],
+  "id": 67039522
+ }
+]

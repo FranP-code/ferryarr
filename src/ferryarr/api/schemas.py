@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+
+class TargetRef(BaseModel):
+    app: Literal["radarr", "sonarr"]
+    id: int = Field(ge=1)
 
 
 class PackageCreate(BaseModel):
@@ -14,6 +19,7 @@ class PackageCreate(BaseModel):
     )
     start: bool = True
     options: dict[str, Any] = Field(default_factory=dict)
+    target: TargetRef | None = Field(default=None, description="Radarr movie or Sonarr series to import into")
 
 
 class ResolveRequest(BaseModel):
@@ -38,3 +44,36 @@ class HostPatch(BaseModel):
     credentials: dict[str, str | None] | None = Field(
         default=None, description="Account fields to store (write-only); null clears them"
     )
+
+
+class TargetAssign(BaseModel):
+    """``{"app", "id"}`` sets or changes the target; ``{"app": null}`` clears it."""
+
+    app: Literal["radarr", "sonarr"] | None = None
+    id: int | None = Field(default=None, ge=1)
+
+
+class TargetAdd(BaseModel):
+    tmdb_id: int | None = Field(default=None, ge=1, description="Radarr: the movie's TMDB id")
+    tvdb_id: int | None = Field(default=None, ge=1, description="Sonarr: the series' TVDB id")
+    root_folder: str | None = Field(default=None, description="Default: the setting, or the only root folder")
+    quality_profile: str | int | None = Field(default=None, description="Profile id or name")
+
+
+class ReviewFilePatch(BaseModel):
+    path: str
+    excluded: bool | None = None
+    episode_ids: list[int] | None = Field(default=None, description="Sonarr episode ids for this file")
+    language: str | None = Field(default=None, description="Language name, e.g. Spanish (Latino)")
+    quality: str | None = Field(default=None, description="Quality name, e.g. WEBDL-1080p")
+
+
+class ReviewPatch(BaseModel):
+    files: list[ReviewFilePatch] = Field(default_factory=list)
+    replace_existing: bool | None = Field(
+        default=None, description="Radarr: confirm replacing the movie's existing file"
+    )
+
+
+class ImportRequest(BaseModel):
+    replace_existing: bool | None = None

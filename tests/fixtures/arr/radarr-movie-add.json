@@ -1,0 +1,23 @@
+{
+ "title": "Big Buck Bunny",
+ "sizeOnDisk": 0,
+ "status": "released",
+ "year": 2008,
+ "path": "/data/movies/Big Buck Bunny (2008)",
+ "qualityProfileId": 1,
+ "hasFile": false,
+ "movieFileId": 0,
+ "monitored": true,
+ "minimumAvailability": "released",
+ "isAvailable": true,
+ "tmdbId": 10378,
+ "rootFolderPath": "/data/movies",
+ "addOptions": {
+  "searchForMovie": false,
+  "addMethod": "manual",
+  "ignoreEpisodesWithFiles": false,
+  "ignoreEpisodesWithoutFiles": false,
+  "monitor": "movieOnly"
+ },
+ "id": 1
+}

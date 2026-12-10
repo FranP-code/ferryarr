@@ -1,0 +1,133 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/2-superman/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+  "relativePath": "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+  "name": "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY",
+  "size": 134691,
+  "series": {
+   "title": "Superman (1941)",
+   "status": "ended",
+   "year": 1941,
+   "path": "/data/tv/Superman (1941)",
+   "qualityProfileId": 1,
+   "seasonFolder": true,
+   "monitored": true,
+   "tvdbId": 102621,
+   "tmdbId": 0,
+   "seriesType": "standard",
+   "id": 1
+  },
+  "seasonNumber": 1,
+  "episodes": [
+   {
+    "seriesId": 1,
+    "tvdbId": 839151,
+    "episodeFileId": 0,
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "title": "Superman (aka The Mad Scientist)",
+    "airDateUtc": "1941-09-26T04:00:00Z",
+    "hasFile": false,
+    "monitored": true,
+    "absoluteEpisodeNumber": 1,
+    "id": 6
+   }
+  ],
+  "releaseGroup": "FERRY",
+  "quality": {
+   "quality": {
+    "id": 5,
+    "name": "WEBDL-720p",
+    "source": "web",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 3,
+    "name": "Spanish"
+   }
+  ],
+  "qualityWeight": 11,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "singleEpisode",
+  "rejections": [
+   {
+    "reason": "Sample",
+    "type": "permanent"
+   }
+  ],
+  "id": 189175091
+ },
+ {
+  "path": "/data/downloads/ferryarr/2-superman/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+  "relativePath": "Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+  "name": "Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino",
+  "size": 134691,
+  "series": {
+   "title": "Superman (1941)",
+   "status": "ended",
+   "year": 1941,
+   "path": "/data/tv/Superman (1941)",
+   "qualityProfileId": 1,
+   "seasonFolder": true,
+   "monitored": true,
+   "tvdbId": 102621,
+   "tmdbId": 0,
+   "seriesType": "standard",
+   "id": 1
+  },
+  "seasonNumber": 1,
+  "episodes": [
+   {
+    "seriesId": 1,
+    "tvdbId": 839161,
+    "episodeFileId": 0,
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "title": "The Mechanical Monsters",
+    "airDateUtc": "1941-11-28T05:00:00Z",
+    "hasFile": false,
+    "monitored": true,
+    "absoluteEpisodeNumber": 2,
+    "id": 7
+   }
+  ],
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 3,
+    "name": "Spanish"
+   }
+  ],
+  "qualityWeight": 8,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "singleEpisode",
+  "rejections": [
+   {
+    "reason": "Sample",
+    "type": "permanent"
+   }
+  ],
+  "id": 378470723
+ }
+]

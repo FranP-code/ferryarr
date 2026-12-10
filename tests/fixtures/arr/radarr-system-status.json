@@ -1,1 +1,12 @@
-{"appName":"Radarr","instanceName":"Radarr","version":"5.26.2.10099","buildTime":"2025-06-01T00:00:00Z","isDebug":false,"isProduction":true,"isAdmin":false,"isUserInteractive":false,"startupPath":"/app/radarr/bin","appData":"/config","osName":"alpine","osVersion":"3.21","isDocker":true,"isLinux":true,"isOsx":false,"isWindows":false,"mode":"console","branch":"master","authentication":"forms","databaseType":"sqLite","migrationVersion":241,"urlBase":"","runtimeVersion":"8.0.12","runtimeName":".NET","packageVersion":"5.26.2.10099-ls276","packageAuthor":"[linuxserver.io](https://linuxserver.io)","packageUpdateMechanism":"docker"}
+{
+ "appName": "Radarr",
+ "instanceName": "Radarr",
+ "version": "6.4.4.10685",
+ "buildTime": "2026-09-14T15:54:38Z",
+ "osName": "alpine",
+ "isDocker": true,
+ "branch": "master",
+ "urlBase": "",
+ "runtimeVersion": "8.0.27",
+ "packageVersion": "6.4.4.10685-ls327"
+}

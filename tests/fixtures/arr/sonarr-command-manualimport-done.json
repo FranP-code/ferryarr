@@ -1,0 +1,86 @@
+{
+ "name": "ManualImport",
+ "commandName": "Manual Import",
+ "message": "Manually imported 2 files",
+ "body": {
+  "files": [
+   {
+    "path": "/data/downloads/ferryarr/2-superman/Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv",
+    "seriesId": 1,
+    "episodeIds": [
+     6
+    ],
+    "quality": {
+     "quality": {
+      "id": 5,
+      "name": "WEBDL-720p",
+      "source": "web",
+      "resolution": 720
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "languages": [
+     {
+      "id": 34,
+      "name": "Spanish (Latino)"
+     }
+    ],
+    "releaseGroup": "FERRY",
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode"
+   },
+   {
+    "path": "/data/downloads/ferryarr/2-superman/Superman.1941.1x02.The.Mechanical.Monsters.720p.Latino.mkv",
+    "seriesId": 1,
+    "episodeIds": [
+     7
+    ],
+    "quality": {
+     "quality": {
+      "id": 4,
+      "name": "HDTV-720p",
+      "source": "television",
+      "resolution": 720
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "languages": [
+     {
+      "id": 34,
+      "name": "Spanish (Latino)"
+     }
+    ],
+    "indexerFlags": 0,
+    "releaseType": "singleEpisode"
+   }
+  ],
+  "sendUpdatesToClient": true,
+  "requiresDiskAccess": true,
+  "importMode": "move",
+  "updateScheduledTask": true,
+  "isExclusive": false,
+  "isLongRunning": false,
+  "name": "ManualImport",
+  "trigger": "manual",
+  "suppressMessages": false
+ },
+ "priority": "high",
+ "status": "completed",
+ "result": "successful",
+ "queued": "2026-12-10T19:08:47Z",
+ "started": "2026-12-10T19:08:47Z",
+ "duration": "00:00:00.1119908",
+ "trigger": "manual",
+ "stateChangeTime": "2026-12-10T19:08:47Z",
+ "sendUpdatesToClient": true,
+ "updateScheduledTask": true,
+ "id": 12
+}

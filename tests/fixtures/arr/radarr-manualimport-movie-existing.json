@@ -1,0 +1,89 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/5-fresh/Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+  "relativePath": "Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW.mkv",
+  "name": "Big.Buck.Bunny.2008.2160p.BluRay.Latino.x265-NEW",
+  "size": 899421,
+  "movie": {
+   "title": "Big Buck Bunny",
+   "status": "released",
+   "year": 2008,
+   "path": "/data/movies/Big Buck Bunny (2008)",
+   "qualityProfileId": 1,
+   "movieFileId": 1,
+   "monitored": true,
+   "minimumAvailability": "released",
+   "isAvailable": true,
+   "tmdbId": 10378,
+   "movieFile": {
+    "movieId": 1,
+    "relativePath": "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+    "path": "/data/movies/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+    "size": 134691,
+    "dateAdded": "2026-12-10T19:08:34Z",
+    "releaseGroup": "FERRY",
+    "edition": "",
+    "languages": [
+     {
+      "id": 37,
+      "name": "Spanish (Latino)"
+     }
+    ],
+    "quality": {
+     "quality": {
+      "id": 5,
+      "name": "WEBDL-720p",
+      "source": "webdl",
+      "resolution": 720,
+      "modifier": "none"
+     },
+     "revision": {
+      "version": 1,
+      "real": 0,
+      "isRepack": false
+     }
+    },
+    "indexerFlags": 0,
+    "originalFilePath": "1-big-buck-bunny/Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv",
+    "qualityCutoffNotMet": false,
+    "id": 1
+   },
+   "id": 1
+  },
+  "releaseGroup": "NEW",
+  "quality": {
+   "quality": {
+    "id": 20,
+    "name": "Bluray-480p",
+    "source": "bluray",
+    "resolution": 480,
+    "modifier": "none"
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 37,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "qualityWeight": 13,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "rejections": [
+   {
+    "reason": "Sample",
+    "type": "permanent"
+   },
+   {
+    "reason": "Not an upgrade for existing movie file. Existing quality: WEBDL-720p. New Quality Bluray-480p.",
+    "type": "permanent"
+   }
+  ],
+  "id": 524181358
+ }
+]

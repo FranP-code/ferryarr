@@ -1,0 +1,113 @@
+[
+ {
+  "path": "/data/downloads/ferryarr/3-superman-review/Superman - 04 - Latino.mkv",
+  "relativePath": "Superman - 04 - Latino.mkv",
+  "name": "Superman - 04 - Latino",
+  "size": 134691,
+  "releaseGroup": "superman-review",
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "qualityWeight": 8,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "unknown",
+  "rejections": [
+   {
+    "reason": "Unknown Series",
+    "type": "permanent"
+   }
+  ],
+  "id": 340317792
+ },
+ {
+  "path": "/data/downloads/ferryarr/3-superman-review/Superman Capitulo 3 Latino.mkv",
+  "relativePath": "Superman Capitulo 3 Latino.mkv",
+  "name": "Superman Capitulo 3 Latino",
+  "size": 134691,
+  "releaseGroup": "superman-review",
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "qualityWeight": 8,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "unknown",
+  "rejections": [
+   {
+    "reason": "Unknown Series",
+    "type": "permanent"
+   }
+  ],
+  "id": 1506048817
+ },
+ {
+  "path": "/data/downloads/ferryarr/3-superman-review/Superman bonus Latino.mkv",
+  "relativePath": "Superman bonus Latino.mkv",
+  "name": "Superman bonus Latino",
+  "size": 134691,
+  "releaseGroup": "superman-review",
+  "quality": {
+   "quality": {
+    "id": 4,
+    "name": "HDTV-720p",
+    "source": "television",
+    "resolution": 720
+   },
+   "revision": {
+    "version": 1,
+    "real": 0,
+    "isRepack": false
+   }
+  },
+  "languages": [
+   {
+    "id": 34,
+    "name": "Spanish (Latino)"
+   }
+  ],
+  "qualityWeight": 8,
+  "customFormatScore": 0,
+  "indexerFlags": 0,
+  "releaseType": "unknown",
+  "rejections": [
+   {
+    "reason": "Unknown Series",
+    "type": "permanent"
+   }
+  ],
+  "id": 1784290208
+ }
+]

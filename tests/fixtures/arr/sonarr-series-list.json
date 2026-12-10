@@ -1,0 +1,16 @@
+[
+ {
+  "title": "Superman (1941)",
+  "status": "ended",
+  "year": 1941,
+  "path": "/data/tv/Superman (1941)",
+  "qualityProfileId": 1,
+  "seasonFolder": true,
+  "monitored": true,
+  "tvdbId": 102621,
+  "tmdbId": 0,
+  "seriesType": "standard",
+  "rootFolderPath": "/data/tv",
+  "id": 1
+ }
+]

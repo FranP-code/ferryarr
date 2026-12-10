@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type Route = "queue" | "add" | "system";
-const ROUTES: Route[] = ["queue", "add", "system"];
+export type Route = "queue" | "add" | "review" | "system";
+const ROUTES: Route[] = ["queue", "add", "review", "system"];
 
 function current(): Route {
   const base = new URL(document.baseURI).pathname;
