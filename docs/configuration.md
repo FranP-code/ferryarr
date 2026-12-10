@@ -4,7 +4,7 @@ Every setting comes from an environment variable with the prefix `FERRYARR_`, an
 default. Settings marked **UI** can also be changed in the web UI (stored in `/config/ferryarr.db`). When
 the env var is set it wins, and the UI shows that setting as locked.
 
-Booleans accept `true`/`false`/`1`/`0`. Lists and maps (`ARCHIVE_PASSWORDS`, `PER_HOST_LIMITS`) are JSON.
+Booleans accept `true`/`false`/`1`/`0`. Lists and maps (`ARCHIVE_PASSWORDS`, `PER_HOST_LIMITS`, `DEFAULT_ROOT_FOLDERS`, …) are JSON.
 Some settings are defined now and used by a later milestone; the **Since** column says when they take
 effect.
 
@@ -34,15 +34,18 @@ effect.
 
 | Variable | Default | Since | Description |
 |---|---|---|---|
-| `FERRYARR_RADARR_URL` | *(empty)* | M1 | For example `http://radarr:7878`. |
-| `FERRYARR_RADARR_API_KEY` | *(empty)* | M1 | Radarr API key. Never logged or returned by the API. |
-| `FERRYARR_SONARR_URL` | *(empty)* | M1 | For example `http://sonarr:8989`. |
-| `FERRYARR_SONARR_API_KEY` | *(empty)* | M1 | Sonarr API key. |
-| `FERRYARR_LIDARR_URL` | *(empty)* | M1 | For example `http://lidarr:8686`. |
-| `FERRYARR_LIDARR_API_KEY` | *(empty)* | M1 | Lidarr API key. |
+| `FERRYARR_RADARR_URL` | *(empty)* | M1 | For example `http://radarr:7878`. **UI** (M4) |
+| `FERRYARR_RADARR_API_KEY` | *(empty)* | M1 | Radarr API key. Never logged or returned by the API. **UI** (M4, write-only) |
+| `FERRYARR_SONARR_URL` | *(empty)* | M1 | For example `http://sonarr:8989`. **UI** (M4) |
+| `FERRYARR_SONARR_API_KEY` | *(empty)* | M1 | Sonarr API key. **UI** (M4, write-only) |
+| `FERRYARR_LIDARR_URL` | *(empty)* | M1 | For example `http://lidarr:8686`. **UI** (M4) |
+| `FERRYARR_LIDARR_API_KEY` | *(empty)* | M1 | Lidarr API key. **UI** (M4, write-only) |
 | `FERRYARR_ARR_TIMEOUT` | `15` | M1 | Seconds per *arr API call. |
 
-M1 only reads `system/status` (shown in `/api/system` and checked by `ferryarr selftest`). Import arrives in M3.
+Since M4 the *arr URLs and API keys can also be set in the web UI (`PATCH /api/v1/settings`); as for every UI
+setting, an env var wins and locks the field. The API keys are write-only: `GET /api/v1/settings` only reports
+`{"set": true|false}`, and `PATCH` takes a string (`""` or `null` clears it). `POST /api/v1/arr/{app}/test`
+checks a URL/key (`GET system/status`, read-only) before saving. `ferryarr selftest` only uses the env vars.
 
 ## Network
 
@@ -73,6 +76,8 @@ M1 only reads `system/status` (shown in `/api/system` and checked by `ferryarr s
 | `FERRYARR_DEFAULT_LANGUAGE` | `Spanish (Latino)` | M3 | Language forced on import (matched by name against the *arr language list). **UI** |
 | `FERRYARR_DEFAULT_ROOT_FOLDER` | *(empty)* | M3 | Root folder used when adding a movie or series. **UI** |
 | `FERRYARR_DEFAULT_QUALITY_PROFILE` | *(empty)* | M3 | Quality profile used when adding. **UI** |
+| `FERRYARR_DEFAULT_ROOT_FOLDERS` | `{}` | M4 | Per-app root folder, JSON keyed by `radarr`/`sonarr`/`lidarr`, for example `{"radarr": "/data/movies"}`. Wins over `DEFAULT_ROOT_FOLDER`. **UI** |
+| `FERRYARR_DEFAULT_QUALITY_PROFILES` | `{}` | M4 | Per-app quality profile (id or name), JSON keyed by app. Wins over `DEFAULT_QUALITY_PROFILE`. **UI** |
 | `FERRYARR_ARCHIVE_PASSWORDS` | `[]` | M2 | Global archive password list (JSON array). Extraction tries no password, then the package's own passwords, then this list. Never returned in full by the API. **UI** |
 | `FERRYARR_DELETE_ARCHIVES` | `true` | M2 | Delete archives after a successful extraction (a package can override it with the option `delete_archives`). **UI** |
 | `FERRYARR_AUTO_IMPORT` | `true` | M3 | Import automatically when every video file has a match. **UI** |

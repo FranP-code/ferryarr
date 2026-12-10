@@ -92,6 +92,8 @@ export interface TargetRef {
   app: ArrApp;
   id: number;
   title: string | null;
+  poster?: string | null;
+  year?: number | null;
 }
 
 export interface ImportSummary {
@@ -122,6 +124,8 @@ export interface TargetItem {
   } | null;
   episode_files?: number | null;
   episodes?: number | null;
+  poster?: string | null;
+  path?: string | null;
 }
 
 export interface ReviewEpisode {
@@ -281,4 +285,67 @@ export interface SystemInfo {
   tools: Record<string, string | null>;
   arr: Record<string, { configured: boolean; reachable: boolean; version: string | null; error?: string }>;
   download_dir: { path: string; free_bytes: number | null };
+  db?: { path: string; size_bytes: number | null };
+}
+
+export interface SettingValue<T> {
+  value: T;
+  locked: boolean;
+}
+
+/** GET /api/v1/settings: every UI setting with its effective value and whether env locks it. */
+export interface SettingsView {
+  max_concurrent: SettingValue<number>;
+  max_per_host: SettingValue<number>;
+  per_host_limits: SettingValue<Record<string, number>>;
+  speed_limit: SettingValue<number>;
+  max_attempts: SettingValue<number>;
+  disk_margin_bytes: SettingValue<number>;
+  default_language: SettingValue<string>;
+  default_root_folder: SettingValue<string>;
+  default_quality_profile: SettingValue<string>;
+  default_root_folders?: SettingValue<Record<string, string>>;
+  default_quality_profiles?: SettingValue<Record<string, string>>;
+  archive_passwords: SettingValue<{ count: number }>;
+  delete_archives: SettingValue<boolean>;
+  auto_import: SettingValue<boolean>;
+  cleanup_after_import: SettingValue<boolean>;
+  radarr_url?: SettingValue<string>;
+  radarr_api_key?: SettingValue<{ set: boolean }>;
+  sonarr_url?: SettingValue<string>;
+  sonarr_api_key?: SettingValue<{ set: boolean }>;
+  lidarr_url?: SettingValue<string>;
+  lidarr_api_key?: SettingValue<{ set: boolean }>;
+}
+
+export interface ServerInfo {
+  auth: "none" | "basic" | "form";
+  api_key_set: boolean;
+  url_base: string;
+  download_dir: string;
+  log_level: string;
+  config_dir: string;
+}
+
+export interface TargetOptions {
+  root_folders: { id: number; path: string }[];
+  quality_profiles: { id: number; name: string }[];
+  languages: { id: number; name: string }[];
+  qualities?: { id: number; name: string }[];
+  defaults: { root_folder: string | null; quality_profile: string | null; language: string };
+}
+
+export interface LogLine {
+  ts: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export type HistoryFilter = "all" | "imported" | "downloaded" | "failed";
+
+export interface HistoryItem extends Omit<PackageView, "files" | "links"> {
+  file_count: number;
+  imported_at: string | null;
+  import_files: { path: string; state: string; imported_path: string | null; error: string | null }[];
 }

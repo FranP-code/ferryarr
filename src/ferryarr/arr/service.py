@@ -9,8 +9,8 @@ from typing import Any
 
 import httpx
 
-from ferryarr.arr.client import ArrClient, ArrError, RadarrClient, SonarrClient
-from ferryarr.config import Settings
+from ferryarr.arr.client import CLIENTS, ArrClient, ArrError, RadarrClient, SonarrClient
+from ferryarr.config import ARR_APPS, ArrApp, Settings
 
 TARGET_APPS = ("radarr", "sonarr")
 LIBRARY_TTL = 300.0
@@ -77,18 +77,38 @@ def target_title(item: dict[str, Any]) -> str:
     return f"{title} ({year})" if year and f"({year})" not in title else title
 
 
+def target_meta(item: dict[str, Any]) -> dict[str, Any]:
+    """What a package keeps about its target for the UI (``Package.target_meta``)."""
+    return {"poster": item.get("poster"), "year": item.get("year")}
+
+
 class ArrService:
     def __init__(
         self,
         settings: Settings,
         *,
         get_setting: Callable[[str], Any] | None = None,
+        settings_provider: Callable[[], Settings] | None = None,
         transport_factory: Callable[[str], httpx.AsyncBaseTransport | None] | None = None,
     ) -> None:
-        self.settings = settings
+        self._settings = settings
+        self._settings_provider = settings_provider
         self._get_setting = get_setting or (lambda key: getattr(settings, key))
         self._transport_factory = transport_factory
         self._library: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+    @property
+    def settings(self) -> Settings:
+        """The effective settings (the *arr URLs and keys may come from the UI)."""
+        return self._settings_provider() if self._settings_provider else self._settings
+
+    def invalidate_all(self) -> None:
+        self._library.clear()
+
+    def _default(self, app: str, kind: str) -> Any:
+        """Per-app default (``default_root_folders[app]``), else the global one (``default_root_folder``)."""
+        per_app: dict[str, str] = self._get_setting(f"default_{kind}s") or {}
+        return per_app.get(app) or self._get_setting(f"default_{kind}") or None
 
     def configured(self, app: str) -> bool:
         return app in TARGET_APPS and self.settings.arr_configured(app)  # type: ignore[arg-type]
@@ -97,9 +117,41 @@ class ArrService:
         if app not in TARGET_APPS:
             raise TargetError(f"unknown app {app!r}: expected radarr or sonarr")
         if not self.configured(app):
-            raise TargetError(f"{app} is not configured (set FERRYARR_{app.upper()}_URL and _API_KEY)", 409)
+            raise TargetError(
+                f"{app} is not configured (set its URL and API key in Settings, or "
+                f"FERRYARR_{app.upper()}_URL and _API_KEY)",
+                409,
+            )
         transport = self._transport_factory(app) if self._transport_factory else None
         return ArrClient.from_settings(app, self.settings, transport=transport)  # type: ignore[arg-type]
+
+    async def test_connection(
+        self, app: ArrApp, url: str | None = None, api_key: str | None = None
+    ) -> dict[str, Any]:
+        """``GET system/status`` through a read-only client, with the given URL/key or else the effective
+        ones. Never raises and never echoes the key."""
+        assert app in ARR_APPS
+        eff = self.settings
+        url = (url or "").strip() or eff.arr_url(app)
+        key = (api_key or "").strip() or eff.arr_api_key(app)
+        if not (url and key):
+            return {"ok": False, "version": None, "error": "not configured"}
+        if not url.lower().startswith(("http://", "https://")):
+            return {"ok": False, "version": None, "error": "the URL must start with http:// or https://"}
+        transport = self._transport_factory(app) if self._transport_factory else None
+        klass: type[ArrClient] = CLIENTS.get(app, ArrClient)
+        try:
+            async with klass(
+                app, url, key, timeout=eff.arr_timeout, readonly=True, transport=transport
+            ) as client:
+                status = await client.system_status()
+            version = status.get("version") if isinstance(status, dict) else None
+            if not version:
+                return {"ok": False, "version": None, "error": f"{app}: no version in system/status"}
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, ArrError) else f"{app}: {type(exc).__name__}: {exc}"
+            return {"ok": False, "version": None, "error": message.replace(key, "***")}
+        return {"ok": True, "version": str(version), "error": None}
 
     # --- library ----------------------------------------------------------------------------------
     async def library(self, app: str, *, refresh: bool = False) -> list[dict[str, Any]]:
@@ -157,13 +209,18 @@ class ArrService:
             roots = await c.root_folders()
             profiles = await c.quality_profiles()
             langs = await c.languages()
+            definitions = await c.quality_definitions()
         return {
             "root_folders": [{"id": r.get("id"), "path": r.get("path")} for r in roots],
             "quality_profiles": [{"id": p.get("id"), "name": p.get("name")} for p in profiles],
             "languages": [{"id": x.get("id"), "name": x.get("name")} for x in langs],
+            "qualities": [
+                {"id": (d.get("quality") or {}).get("id"), "name": (d.get("quality") or {}).get("name")}
+                for d in definitions
+            ],
             "defaults": {
-                "root_folder": self._get_setting("default_root_folder") or None,
-                "quality_profile": self._get_setting("default_quality_profile") or None,
+                "root_folder": self._default(app, "root_folder"),
+                "quality_profile": self._default(app, "quality_profile"),
                 "language": self._get_setting("default_language"),
             },
         }
@@ -187,8 +244,8 @@ class ArrService:
             async def creation_options() -> tuple[str, int]:
                 roots = await c.root_folders()
                 profiles = await c.quality_profiles()
-                root = _pick_root(roots, root_folder or self._get_setting("default_root_folder"))
-                wanted_profile = quality_profile or self._get_setting("default_quality_profile")
+                root = _pick_root(roots, root_folder or self._default(app, "root_folder"))
+                wanted_profile = quality_profile or self._default(app, "quality_profile")
                 return root, _pick_profile(profiles, wanted_profile)
 
             if isinstance(c, RadarrClient):

@@ -110,13 +110,24 @@ jobs:
         env:
           FERRYARR_IMAGE: ferryarr:e2e
           EXPECT_COMMIT: ${{ env.COMMIT_SHA }}
+          SCREENSHOTS_DIR: ${{ github.workspace }}/e2e-screenshots
         run: ./tests/e2e/run.sh
+      - name: UI screenshots (1280 and 390 px, every page)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-screenshots
+          path: e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Playwright report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
-          path: web/playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
           retention-days: 7
 
   image:

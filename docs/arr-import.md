@@ -9,16 +9,18 @@ How a package with a target ends up in Radarr or Sonarr, and what was verified a
   `refresh=true` reloads it). Each movie says whether it already has a file, with its quality and languages.
 - `GET /api/v1/targets/{app}/lookup?term=` looks up something new (`/movie/lookup`, `/series/lookup`).
   `tmdb:<id>` and `tvdb:<id>` work. Items already in the library come back with their `id`.
-- `GET /api/v1/targets/{app}/options` lists root folders, quality profiles and languages, with the defaults.
+- `GET /api/v1/targets/{app}/options` lists root folders, quality profiles, languages and qualities (from
+  `/qualitydefinition`, in its order), with the defaults (per app first, see below).
 - `POST /api/v1/targets/{app}` with `{tmdb_id}` (Radarr) or `{tvdb_id}` (Sonarr), and optionally
   `root_folder` and `quality_profile` (id or name), adds the item **monitored and without a search**:
   Radarr gets `addOptions: {searchForMovie: false, monitor: movieOnly}`, Sonarr
   `{searchForMissingEpisodes: false, searchForCutoffUnmetEpisodes: false, monitor: all}`. Without a root folder
-  the setting `DEFAULT_ROOT_FOLDER` is used, else the only root folder; without a profile,
-  `DEFAULT_QUALITY_PROFILE`, else the first one. Adding something that's already there returns it
+  the per-app setting `DEFAULT_ROOT_FOLDERS[app]`, then `DEFAULT_ROOT_FOLDER`, is used, else the only root
+  folder; without a profile, `DEFAULT_QUALITY_PROFILES[app]`, then `DEFAULT_QUALITY_PROFILE`, else the first one. Adding something that's already there returns it
   (`added: false`).
 - A package gets its target on creation (`POST /api/v1/packages` with `target: {app, id}`) or later with
   `PUT /api/v1/packages/{id}/target` (`{"app": null}` clears it). The target can change until the import runs.
+  The package keeps the target's poster and year (`target: {app, id, title, poster, year}`).
 
 ## The import flow
 

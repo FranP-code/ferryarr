@@ -77,3 +77,10 @@ class ReviewPatch(BaseModel):
 
 class ImportRequest(BaseModel):
     replace_existing: bool | None = None
+
+
+class ArrTestRequest(BaseModel):
+    """URL and key to try; an omitted or empty field falls back to the stored one."""
+
+    url: str | None = None
+    api_key: str | None = None

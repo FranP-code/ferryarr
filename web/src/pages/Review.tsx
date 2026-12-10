@@ -1,34 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { Icon } from "../components/icons";
+import { Poster } from "../components/Poster";
 import { type PickedTarget, TargetPicker } from "../components/TargetPicker";
 import { useToast } from "../components/Toasts";
-import { Button, PageHeader } from "../components/ui";
+import { Button, EmptyState, PageHeader, SkeletonRows, StatusChip, Toggle } from "../components/ui";
 import { api, type ReviewFilePatch } from "../lib/api";
 import { bytes } from "../lib/format";
-import type { PackageView, ReviewEpisode, ReviewFile, ReviewPayload } from "../lib/types";
+import type { PackageView, ReviewEpisode, ReviewFile, ReviewPayload, TargetOptions } from "../lib/types";
 
-const epLabel = (e: ReviewEpisode) =>
-  `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}${e.title ? ` ${e.title}` : ""}`;
+const pad = (n: number) => String(n).padStart(2, "0");
+export const epCode = (e: Pick<ReviewEpisode, "season" | "episode">) => `S${pad(e.season)}E${pad(e.episode)}`;
+const epLabel = (e: ReviewEpisode) => `${epCode(e)}${e.title ? ` ${e.title}` : ""}`;
+
+export const REVIEW_STATES = ["needs_review", "failed", "partial"];
 
 /** Packages whose import needs a decision: fix matches, language, quality, exclusions, then import. */
-export function ReviewPage({ packages }: { packages: PackageView[] }) {
-  const waiting = packages.filter((p) =>
-    ["needs_review", "failed", "partial"].includes(p.import_state ?? ""),
-  );
+export function ReviewPage({ packages, loaded = true }: { packages: PackageView[]; loaded?: boolean }) {
+  const waiting = packages.filter((p) => REVIEW_STATES.includes(p.import_state ?? ""));
   return (
     <>
-      <PageHeader title="Needs review" />
-      {waiting.length === 0 && (
-        <div
-          className="rounded-lg border border-rope border-dashed px-6 py-14 text-center"
-          data-testid="review-empty"
-        >
-          <p className="condensed mb-1 font-semibold text-foam text-xl">Nothing to review</p>
-          <p className="text-mist text-sm">
-            Packages land here when ferryarr can't import every file on its own.
-          </p>
-        </div>
+      <PageHeader
+        title="Needs review"
+        lede="Packages land here when ferryarr can't match every file on its own, or the import needs your OK."
+      />
+      {!loaded && <SkeletonRows rows={2} label="Loading packages to review" />}
+      {loaded && waiting.length === 0 && (
+        <EmptyState title="Nothing to review" testId="review-empty">
+          Every package with a target imported on its own. Ones that need a decision show up here.
+        </EmptyState>
       )}
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-6">
         {waiting.map((p) => (
           <ReviewPackage key={p.id} pkg={p} />
         ))}
@@ -40,8 +41,10 @@ export function ReviewPage({ packages }: { packages: PackageView[] }) {
 function ReviewPackage({ pkg }: { pkg: PackageView }) {
   const toast = useToast();
   const [review, setReview] = useState<ReviewPayload | null>(null);
+  const [options, setOptions] = useState<TargetOptions | null>(null);
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
+  const app = review?.target?.app;
 
   const load = useCallback(async () => {
     try {
@@ -57,6 +60,18 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
   useEffect(() => {
     load();
   }, [load, stamp]);
+
+  useEffect(() => {
+    if (!app) return;
+    let live = true;
+    api
+      .targetOptions(app)
+      .then((o) => live && setOptions(o))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [app]);
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
@@ -80,8 +95,10 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
     act(() => api.setTarget(pkg.id, { app: t.app, id: t.id }), `Target set to ${t.title}`);
   };
 
-  if (!review)
-    return <section className="rounded-lg border border-rope bg-hull px-5 py-4 text-mist">Loading…</section>;
+  if (!review) return <SkeletonRows rows={1} label={`Loading ${pkg.name}`} />;
+
+  const included = review.files.filter((f) => !f.excluded).length;
+  const blocked = review.problems.length > 0;
 
   return (
     <section
@@ -90,80 +107,136 @@ function ReviewPackage({ pkg }: { pkg: PackageView }) {
       data-package-id={pkg.id}
       aria-label={`Review ${pkg.name}`}
     >
-      <div className="flex flex-col gap-2 border-rope border-b px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="condensed mr-auto font-semibold text-foam text-lg">{pkg.name}</h2>
-          <span className="text-haze text-sm" data-testid="review-state">
-            {review.import_state.replace("_", " ")}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-mist">Target:</span>
-          <span className="text-foam" data-testid="review-target">
-            {review.target
-              ? `${review.target.app === "radarr" ? "Movie" : "Series"}: ${review.target.title}`
-              : "none"}
-          </span>
-          <Button onClick={() => setChanging(!changing)} aria-expanded={changing}>
-            Change target
-          </Button>
-          {review.language && <span className="text-mist">Language: {review.language.name}</span>}
-        </div>
-        {changing && <TargetPicker value={null} onChange={setTarget} />}
-        {review.error && <p className="text-flare text-sm">{review.error}</p>}
-        {review.existing_file && (
-          <label
-            className="flex items-center gap-2 rounded-md bg-water/60 px-3 py-2 text-sm"
-            data-testid="replace-existing"
-          >
-            <input
-              type="checkbox"
-              checked={review.replace_existing}
-              onChange={(e) => act(() => api.patchReview(pkg.id, { replace_existing: e.target.checked }))}
-              className="h-4 w-4 accent-[var(--color-buoy)]"
-            />
-            <span>
-              Replace the existing file{" "}
-              <span className="text-mist">
-                ({review.existing_file.relative_path}, {review.existing_file.quality ?? "?"},{" "}
-                {review.existing_file.languages.join(", ") || "no language"})
-              </span>
+      <div className="flex gap-4 border-rope border-b px-4 py-4 sm:px-5">
+        {review.target && (
+          <Poster
+            src={pkg.target?.poster}
+            title={review.target.title ?? ""}
+            app={review.target.app}
+            className="h-20 w-14"
+          />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="condensed mr-auto break-words font-semibold text-foam text-xl">{pkg.name}</h2>
+            <span data-testid="review-state">
+              <StatusChip state={review.import_state} />
             </span>
-          </label>
-        )}
-        {review.problems.length > 0 && (
-          <ul className="list-disc pl-5 text-haze text-sm" data-testid="review-problems">
-            {review.problems.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
-        )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+            <span className="text-foam" data-testid="review-target">
+              {review.target
+                ? `${review.target.app === "radarr" ? "Movie" : "Series"}: ${review.target.title}`
+                : "No target yet"}
+            </span>
+            <Button className="py-0.5" onClick={() => setChanging(!changing)} aria-expanded={changing}>
+              {review.target
+                ? review.target.app === "radarr"
+                  ? "Change movie"
+                  : "Change series"
+                : "Pick a target"}
+            </Button>
+            {review.language && <span className="text-mist">Default language: {review.language.name}</span>}
+          </div>
+        </div>
       </div>
-      <ul className="divide-y divide-rope">
+
+      {(changing || !review.target) && (
+        <div className="border-rope border-b px-4 py-3 sm:px-5">
+          <TargetPicker value={null} onChange={setTarget} initialApp={review.target?.app ?? "radarr"} />
+        </div>
+      )}
+
+      {(review.error || review.existing_file || review.problems.length > 0) && (
+        <div className="flex flex-col gap-3 border-rope border-b px-4 py-3 sm:px-5">
+          {review.error && <p className="text-flare text-sm">{review.error}</p>}
+          {review.existing_file && (
+            <ReplaceConfirm
+              review={review}
+              busy={busy}
+              onChange={(v) => act(() => api.patchReview(pkg.id, { replace_existing: v }))}
+            />
+          )}
+          {review.problems.length > 0 && (
+            <div className="flex gap-2 text-haze text-sm" data-testid="review-problems">
+              <Icon name="warn" className="mt-0.5 h-4 w-4" />
+              <ul className="flex flex-col gap-0.5">
+                {review.problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ul aria-label={`Files in ${pkg.name}`}>
         {review.files.map((f) => (
           <ReviewFileRow
             key={f.path}
             file={f}
             episodes={review.series_episodes}
             sonarr={review.target?.app === "sonarr"}
+            movieTitle={review.target?.app === "radarr" ? review.target.title : null}
+            options={options}
             busy={busy}
             onPatch={(patch) => patchFile(f, patch)}
           />
         ))}
       </ul>
-      <div className="flex flex-wrap gap-2 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-2 border-rope border-t px-4 py-3 sm:px-5">
         <Button
           variant="primary"
-          disabled={busy || review.problems.length > 0}
+          disabled={busy || blocked || included === 0}
           onClick={() => act(() => api.importPackage(pkg.id), "Import started")}
         >
           Import
         </Button>
-        <Button disabled={busy} onClick={() => act(() => api.rescan(pkg.id), "Scanning again")}>
+        <Button disabled={busy} icon="retry" onClick={() => act(() => api.rescan(pkg.id), "Scanning again")}>
           Rescan
         </Button>
+        <span className="ml-auto text-mist text-xs">
+          {included} of {review.files.length} {review.files.length === 1 ? "file" : "files"} selected
+          {blocked ? ": fix the problems above first" : ""}
+        </span>
       </div>
     </section>
+  );
+}
+
+function ReplaceConfirm({
+  review,
+  busy,
+  onChange,
+}: {
+  review: ReviewPayload;
+  busy: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const ex = review.existing_file;
+  if (!ex) return null;
+  return (
+    <label
+      className={`flex items-start gap-3 rounded-md border px-3 py-2.5 text-sm ${
+        review.replace_existing ? "border-buoy/60 bg-buoy/10" : "border-haze/50 bg-water/60"
+      }`}
+      data-testid="replace-existing"
+    >
+      <input
+        type="checkbox"
+        checked={review.replace_existing}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-4 w-4 accent-[var(--color-buoy)]"
+      />
+      <span>
+        <span className="font-medium text-foam">Replace the existing file</span>
+        <span className="block text-mist">
+          {ex.relative_path}, {ex.quality ?? "unknown quality"}, {ex.languages.join(", ") || "no language"}.
+          Radarr keeps one file per movie: the current one is deleted when this imports.
+        </span>
+      </span>
+    </label>
   );
 }
 
@@ -171,39 +244,60 @@ function ReviewFileRow({
   file,
   episodes,
   sonarr,
+  movieTitle,
+  options,
   busy,
   onPatch,
 }: {
   file: ReviewFile;
   episodes: ReviewEpisode[] | null;
   sonarr: boolean;
+  movieTitle: string | null;
+  options: TargetOptions | null;
   busy: boolean;
   onPatch: (patch: Omit<ReviewFilePatch, "path">) => void;
 }) {
+  const uid = useId();
+  const current = file.episodes ?? [];
+  const first = current[0];
+  const seasons = [...new Set((episodes ?? []).map((e) => e.season))].sort((a, b) => a - b);
+  const [season, setSeason] = useState<number | null>(
+    first?.season ?? seasons.find((s) => s > 0) ?? seasons[0] ?? null,
+  );
   const [lang, setLang] = useState(file.languages[0]?.name ?? "");
-  const current = file.episodes?.[0]?.id ?? "";
+  const inSeason = (episodes ?? []).filter((e) => season === null || e.season === season);
+  const langs = Array.isArray(options?.languages) ? options.languages : [];
+  const qualities = Array.isArray(options?.qualities) ? options.qualities : [];
+  const imported = file.state === "imported";
+
   return (
     <li
-      className={`flex flex-col gap-1.5 px-4 py-3 text-sm sm:px-5 ${file.excluded ? "opacity-60" : ""}`}
+      className={`flex flex-col gap-2 border-rope border-b px-4 py-3.5 text-sm last:border-b-0 sm:px-5 ${file.excluded ? "bg-water/40" : ""}`}
       data-testid="review-file"
       data-excluded={file.excluded}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0 flex-1 truncate text-foam" title={file.relative_path}>
+        <span
+          className={`min-w-0 flex-1 basis-56 break-all ${file.excluded ? "text-mist line-through" : "text-foam"}`}
+        >
           {file.relative_path}
         </span>
         <span className="text-mist">{bytes(file.size)}</span>
-        <span className="text-mist">{file.quality_name ?? "no quality"}</span>
-        <label className="flex items-center gap-1.5 text-mist">
-          <input
-            type="checkbox"
-            checked={!file.excluded}
-            disabled={busy}
-            onChange={(e) => onPatch({ excluded: !e.target.checked })}
-            className="h-4 w-4 accent-[var(--color-buoy)]"
-          />
-          Import
-        </label>
+        {imported ? (
+          <StatusChip state="imported" />
+        ) : file.state === "failed" ? (
+          <StatusChip state="failed" />
+        ) : (
+          <span className="flex items-center gap-2 text-mist">
+            Import
+            <Toggle
+              checked={!file.excluded}
+              disabled={busy}
+              onChange={(v) => onPatch({ excluded: !v })}
+              label={`Import ${file.relative_path}`}
+            />
+          </span>
+        )}
       </div>
       {file.excluded && file.exclude_reason && (
         <p className="text-mist text-xs">Excluded: {file.exclude_reason}</p>
@@ -211,54 +305,171 @@ function ReviewFileRow({
       {file.rejections.length > 0 && (
         <p className="text-haze text-xs" data-testid="review-rejections">
           {/* The *arr's own warnings: the explicit import still goes ahead. */}
-          Warnings from the *arr: {file.rejections.join("; ")}
+          Warnings from the *arr (the import goes ahead anyway): {file.rejections.join("; ")}
         </p>
       )}
       {file.state === "failed" && file.error && <p className="text-flare text-xs">{file.error}</p>}
-      {file.state === "imported" && file.imported_path && (
+      {imported && file.imported_path && (
         <p className="text-tide text-xs">Imported to {file.imported_path}</p>
       )}
-      {!file.excluded && (
-        <div className="flex flex-wrap items-center gap-2">
-          {sonarr && episodes && (
-            <>
-              <label className="sr-only" htmlFor={`ep-${file.path}`}>
-                Episode for {file.relative_path}
-              </label>
+      {!file.excluded && !imported && (
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          {sonarr && episodes ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-mist text-xs">Episode</span>
+              <div className="flex min-w-0 gap-1.5">
+                <label className="sr-only" htmlFor={`${uid}-season`}>
+                  Season for {file.relative_path}
+                </label>
+                <select
+                  id={`${uid}-season`}
+                  className="field w-[5.5rem] shrink-0"
+                  value={season ?? ""}
+                  disabled={busy}
+                  onChange={(e) => setSeason(e.target.value === "" ? null : Number(e.target.value))}
+                  data-testid="season-select"
+                >
+                  {seasons.map((s) => (
+                    <option key={s} value={s}>
+                      {s === 0 ? "Specials" : `Season ${s}`}
+                    </option>
+                  ))}
+                </select>
+                <label className="sr-only" htmlFor={`${uid}-ep`}>
+                  Episode for {file.relative_path}
+                </label>
+                <select
+                  id={`${uid}-ep`}
+                  value={first?.id ?? ""}
+                  disabled={busy}
+                  onChange={(e) => onPatch({ episode_ids: e.target.value ? [Number(e.target.value)] : [] })}
+                  className="field min-w-0 flex-1"
+                  data-testid="episode-select"
+                >
+                  <option value="">No episode</option>
+                  {first && !inSeason.some((e) => e.id === first.id) && (
+                    <option value={first.id}>{epLabel(first)}</option>
+                  )}
+                  {inSeason.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {epLabel(e)}
+                      {e.has_file ? " (has a file)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {current.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="episode-chips">
+                  {current.map((e) => (
+                    <span
+                      key={e.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-rope px-2 py-px text-foam"
+                    >
+                      {epCode(e)}
+                      {current.length > 1 && (
+                        <button
+                          type="button"
+                          className="text-mist hover:text-flare"
+                          aria-label={`Remove ${epCode(e)}`}
+                          disabled={busy}
+                          onClick={() =>
+                            onPatch({ episode_ids: current.filter((x) => x.id !== e.id).map((x) => x.id) })
+                          }
+                        >
+                          <Icon name="close" className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  <label className="sr-only" htmlFor={`${uid}-more`}>
+                    Add another episode to {file.relative_path}
+                  </label>
+                  <select
+                    id={`${uid}-more`}
+                    className="field py-0.5 text-xs"
+                    value=""
+                    disabled={busy}
+                    onChange={(e) =>
+                      e.target.value &&
+                      onPatch({ episode_ids: [...current.map((x) => x.id), Number(e.target.value)] })
+                    }
+                  >
+                    <option value="">+ episode</option>
+                    {inSeason
+                      .filter((e) => !current.some((c) => c.id === e.id))
+                      .map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {epCode(e)}
+                        </option>
+                      ))}
+                  </select>
+                  {file.episode_source && <span className="text-mist">matched by {file.episode_source}</span>}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-mist text-xs">Movie</span>
+              <span className="truncate py-1.5 text-foam" data-testid="review-movie">
+                {movieTitle ?? file.parsed_movie?.title ?? "No movie"}
+              </span>
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className="text-mist text-xs" htmlFor={`${uid}-lang`}>
+              Language
+            </label>
+            {langs.length > 0 ? (
               <select
-                id={`ep-${file.path}`}
-                value={current}
+                id={`${uid}-lang`}
+                className="field"
+                value={lang}
                 disabled={busy}
-                onChange={(e) => onPatch({ episode_ids: e.target.value ? [Number(e.target.value)] : [] })}
-                className="rounded-md border border-rope bg-water px-2 py-1 text-foam text-sm"
-                data-testid="episode-select"
+                data-testid="language-select"
+                onChange={(e) => {
+                  setLang(e.target.value);
+                  onPatch({ language: e.target.value });
+                }}
               >
-                <option value="">No episode</option>
-                {episodes.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {epLabel(e)}
-                    {e.has_file ? " (has a file)" : ""}
+                {!langs.some((l) => l.name === lang) && <option value={lang}>{lang || "Unknown"}</option>}
+                {langs.map((l) => (
+                  <option key={l.id} value={l.name}>
+                    {l.name}
                   </option>
                 ))}
               </select>
-              {file.episodes && file.episodes.length > 1 && (
-                <span className="text-mist text-xs">{file.episodes.map(epLabel).join(", ")}</span>
+            ) : (
+              <input
+                id={`${uid}-lang`}
+                className="field"
+                value={lang}
+                onChange={(e) => setLang(e.target.value)}
+                onBlur={() => lang && lang !== file.languages[0]?.name && onPatch({ language: lang })}
+              />
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className="text-mist text-xs" htmlFor={`${uid}-quality`}>
+              Quality
+            </label>
+            <select
+              id={`${uid}-quality`}
+              className="field"
+              value={file.quality_name ?? ""}
+              disabled={busy || qualities.length === 0}
+              data-testid="quality-select"
+              onChange={(e) => e.target.value && onPatch({ quality: e.target.value })}
+            >
+              {!qualities.some((q) => q.name === file.quality_name) && (
+                <option value={file.quality_name ?? ""}>{file.quality_name ?? "Unknown"}</option>
               )}
-              {file.episode_source && (
-                <span className="text-mist text-xs">matched by: {file.episode_source}</span>
-              )}
-            </>
-          )}
-          <label className="sr-only" htmlFor={`lang-${file.path}`}>
-            Language for {file.relative_path}
-          </label>
-          <input
-            id={`lang-${file.path}`}
-            value={lang}
-            onChange={(e) => setLang(e.target.value)}
-            onBlur={() => lang && lang !== file.languages[0]?.name && onPatch({ language: lang })}
-            className="w-44 rounded-md border border-rope bg-water px-2 py-1 text-foam text-sm"
-          />
+              {qualities.map((q) => (
+                <option key={q.id} value={q.name}>
+                  {q.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
     </li>

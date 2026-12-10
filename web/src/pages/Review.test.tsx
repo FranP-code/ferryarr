@@ -222,6 +222,18 @@ describe("Target picker", () => {
           { app: "radarr", id: null, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: false },
         ],
       }),
+      "GET http://localhost:3000/api/v1/targets/radarr/options": () => ({
+        root_folders: [
+          { id: 1, path: "/data/movies" },
+          { id: 2, path: "/data/kids" },
+        ],
+        quality_profiles: [
+          { id: 1, name: "Any" },
+          { id: 4, name: "HD-1080p" },
+        ],
+        languages: [],
+        defaults: { root_folder: "/data/kids", quality_profile: "HD-1080p", language: "Spanish (Latino)" },
+      }),
       "POST http://localhost:3000/api/v1/targets/radarr": () => ({
         added: true,
         item: { app: "radarr", id: 5, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: true },
@@ -238,13 +250,23 @@ describe("Target picker", () => {
     await user.click(screen.getByRole("button", { name: "Search library" }));
     expect(await screen.findByText(/Nothing in the library matches/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Look up new" }));
-    await user.click(await screen.findByRole("button", { name: "Add and use" }));
+    await user.click(await screen.findByRole("button", { name: "Add…" }));
+    // The defaults from Settings are preselected; the user can still pick another root folder.
+    const form = await screen.findByTestId("target-add-form");
+    await waitFor(() => expect(within(form).getByLabelText("Root folder")).toHaveValue("/data/kids"));
+    expect(within(form).getByLabelText("Quality profile")).toHaveValue("4");
+    await user.selectOptions(within(form).getByLabelText("Root folder"), "/data/movies");
+    await user.click(within(form).getByRole("button", { name: "Add and use" }));
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(
         expect.objectContaining({ app: "radarr", id: 5, title: "Big Buck Bunny (2008)" }),
       ),
     );
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ tmdb_id: 10378 });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      tmdb_id: 10378,
+      root_folder: "/data/movies",
+      quality_profile: "4",
+    });
   });
 
   it("warns when the picked movie already has a file", () => {

@@ -20,4 +20,7 @@ gen "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv" 3
 gen "Superman.1941.S01E02.The.Mechanical.Monsters.720p.WEB-DL.Latino.x264-FERRY.mkv" 3 600 testsrc
 # The review case: no episode in the name, so neither Sonarr nor ferryarr can match it.
 gen "Superman.Corto.Especial.Latino.mkv" 3 700 testsrc
+# M4 UI flows (Playwright): an episode that auto-imports, and one more file without an episode for review.
+gen "Superman.1941.S01E04.Billion.Dollar.Limited.720p.WEB-DL.Latino.x264-FERRY.mkv" 3 760 testsrc
+gen "Superman.Especial.Navidad.Latino.mkv" 3 820 testsrc
 ls -la "$out"/*.mkv

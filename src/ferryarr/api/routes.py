@@ -5,16 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sse_starlette.event import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
+from ferryarr import logbuffer
 from ferryarr.api.deps import state
 from ferryarr.api.schemas import (
+    ArrTestRequest,
     ExtractRequest,
     FileSelect,
     HostPatch,
@@ -29,8 +31,9 @@ from ferryarr.api.schemas import (
 from ferryarr.app import AppState
 from ferryarr.arr.client import ArrError
 from ferryarr.arr.importer import ImportBlocked
-from ferryarr.arr.service import TargetError, target_title
-from ferryarr.db.models import Event, File, ImportState, Package
+from ferryarr.arr.service import TargetError, target_meta, target_title
+from ferryarr.config import ARR_APPS, ARR_KEY_SETTINGS, ARR_URL_SETTINGS
+from ferryarr.db.models import Event, File, ImportState, Package, PackageStatus
 from ferryarr.engine.core import PackageTooLarge, describe_error, package_summary
 from ferryarr.linkgrabber import extract_urls
 from ferryarr.system import system_info
@@ -79,7 +82,12 @@ async def create_package(body: PackageCreate, st: S) -> dict[str, Any]:
             item = await st.engine.arr.item(body.target.app, body.target.id)
         except ARR_ERRORS as exc:
             raise _http_error(exc) from None
-        target = {"app": body.target.app, "id": body.target.id, "title": target_title(item)}
+        target = {
+            "app": body.target.app,
+            "id": body.target.id,
+            "title": target_title(item),
+            "meta": target_meta(item),
+        }
     try:
         pid = st.engine.create_package(
             body.name, urls, excluded=body.excluded, start=body.start, options=body.options, target=target
@@ -456,6 +464,7 @@ async def get_settings(st: S) -> dict[str, Any]:
 
 @v1.patch("/settings", tags=["settings"])
 async def patch_settings(patch: dict[str, Any], st: S) -> dict[str, Any]:
+    """Change UI settings. The *arr API keys take a string ("" or null clears them) and are never returned."""
     try:
         st.store.update(patch)
     except PermissionError as exc:
@@ -463,7 +472,39 @@ async def patch_settings(patch: dict[str, Any], st: S) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     st.engine.apply_settings()
+    if set(patch) & (ARR_URL_SETTINGS | ARR_KEY_SETTINGS):
+        st.engine.arr.invalidate_all()  # the library came from the old connection
     return st.store.as_dict()
+
+
+@v1.get("/settings/archive_passwords", tags=["settings"])
+async def get_archive_passwords(st: S) -> dict[str, Any]:
+    """The effective global archive password list (the settings payload only shows its count)."""
+    return {"items": list(st.store.get("archive_passwords") or [])}
+
+
+@v1.get("/settings/server", tags=["settings"])
+async def get_server_settings(st: S) -> dict[str, Any]:
+    """Env-only server settings, read-only. Never a secret."""
+    s = st.settings
+    return {
+        "auth": s.auth,
+        "api_key_set": s.api_key is not None and bool(s.api_key.get_secret_value()),
+        "url_base": s.url_base,
+        "download_dir": str(s.download_dir),
+        "log_level": s.log_level,
+        "config_dir": str(s.config_dir),
+    }
+
+
+@v1.post("/arr/{app}/test", tags=["settings"])
+async def test_arr(app: str, st: S, body: ArrTestRequest | None = None) -> dict[str, Any]:
+    """Try a connection (``GET system/status``, read-only) with the given URL/key, falling back field by
+    field to the stored ones. Always 200: ``{"ok", "version", "error"}``."""
+    if app not in ARR_APPS:
+        raise HTTPException(404, f"unknown app {app!r}: expected {', '.join(ARR_APPS)}")
+    body = body or ArrTestRequest()
+    return await st.engine.arr.test_connection(app, body.url, body.api_key)  # type: ignore[arg-type]
 
 
 @v1.get("/history", tags=["history"])
@@ -490,6 +531,88 @@ async def history(
                 for e in rows
             ]
         }
+
+
+HISTORY_FILTERS = ("all", "imported", "downloaded", "failed")
+# Packages still on their way to the *arr are not history yet.
+HISTORY_OPEN_IMPORT = (ImportState.pending, ImportState.importing, ImportState.needs_review)
+
+
+def _history_kinds(pkg: Package) -> set[str]:
+    kinds = {"all"}
+    if pkg.import_state in (ImportState.imported, ImportState.partial):
+        kinds.add("imported")
+    if pkg.status == PackageStatus.done and pkg.import_state == ImportState.none:
+        kinds.add("downloaded")
+    if pkg.status == PackageStatus.failed or pkg.import_state == ImportState.failed:
+        kinds.add("failed")
+    return kinds
+
+
+@v1.get("/history/packages", tags=["history"])
+async def history_packages(
+    st: S,
+    filter: Annotated[Literal["all", "imported", "downloaded", "failed"], Query()] = "all",
+    q: str = "",
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+) -> dict[str, Any]:
+    """Finished packages (done or failed, not waiting on an import), newest first, with per-file import
+    results. ``counts`` cover every history package, ignoring ``filter`` and ``q``."""
+    needle = q.strip().casefold()
+    with st.sessions() as s:
+        pkgs = s.scalars(
+            select(Package)
+            .where(
+                Package.status.in_((PackageStatus.done, PackageStatus.failed)),
+                Package.import_state.not_in(HISTORY_OPEN_IMPORT),
+            )
+            .options(selectinload(Package.files), selectinload(Package.links))
+        ).all()
+        counts: dict[str, int] = dict.fromkeys(HISTORY_FILTERS, 0)
+        chosen: list[Package] = []
+        for pkg in pkgs:
+            kinds = _history_kinds(pkg)
+            for k in kinds:
+                counts[k] += 1
+            if filter not in kinds:
+                continue
+            if needle and needle not in f"{pkg.name}\n{pkg.target_title or ''}".casefold():
+                continue
+            chosen.append(pkg)
+        chosen.sort(key=lambda p: p.id, reverse=True)
+        chosen.sort(key=lambda p: p.finished_at.timestamp() if p.finished_at else 0.0, reverse=True)
+        chosen = chosen[:limit]
+        imported_at: dict[int, str] = {}
+        if chosen:
+            rows = s.execute(
+                select(Event.package_id, func.max(Event.ts))
+                .where(
+                    Event.package_id.in_([p.id for p in chosen]),
+                    Event.kind.in_(("package.import.imported", "package.import.partial")),
+                )
+                .group_by(Event.package_id)
+            ).all()
+            imported_at = {pid: ts.isoformat() for pid, ts in rows if pid is not None and ts is not None}
+        items = [_history_item(p, st, imported_at.get(p.id)) for p in chosen]
+    return {"items": items, "counts": counts}
+
+
+def _history_item(pkg: Package, st: AppState, imported_at: str | None) -> dict[str, Any]:
+    item = package_summary(pkg, st.engine)
+    item["file_count"] = sum(1 for f in item.pop("files") if f["selected"])
+    item.pop("links", None)
+    item["imported_at"] = imported_at
+    item["import_files"] = [
+        {
+            "path": f.get("relative_path") or f.get("path"),
+            "state": f.get("state"),
+            "imported_path": f.get("imported_path"),
+            "error": f.get("error"),
+        }
+        for f in (pkg.import_detail or {}).get("files") or []
+        if not f.get("excluded")
+    ]
+    return item
 
 
 # --- events (SSE) ---------------------------------------------------------------------------------------
@@ -523,9 +646,15 @@ async def healthz(st: S) -> Any:
 
 @root.get("/api/system", tags=["system"])
 async def api_system(st: S) -> dict[str, Any]:
-    return await system_info(st.settings)
+    return await system_info(st.store.effective_settings())
 
 
 @v1.get("/system", tags=["system"])
 async def api_v1_system(st: S) -> dict[str, Any]:
-    return await system_info(st.settings)
+    return await system_info(st.store.effective_settings())
+
+
+@v1.get("/system/logs", tags=["system"])
+async def system_logs(limit: Annotated[int, Query(ge=1, le=1000)] = 200) -> dict[str, Any]:
+    """Recent log records of the ``ferryarr`` loggers (in memory, oldest first)."""
+    return {"items": logbuffer.recent(limit)}

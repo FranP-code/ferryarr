@@ -225,7 +225,9 @@ async def test_api_system_never_contains_api_keys(tmp_path: Path) -> None:
             for key in keys.values():
                 assert key not in text, path
         body = (await c.get("/api/system")).json()
-    assert set(body) >= {"version", "commit", "build_date", "python", "tools", "arr", "download_dir"}
+    assert set(body) >= {"version", "commit", "build_date", "python", "tools", "arr", "download_dir", "db"}
+    assert body["db"]["path"] == str(s.database_path)
+    assert isinstance(body["db"]["size_bytes"], int) and body["db"]["size_bytes"] > 0
     assert body["arr"]["radarr"]["configured"] is True
     assert body["arr"]["radarr"]["reachable"] is False
     assert body["download_dir"]["path"] == str(s.download_dir)
@@ -360,3 +362,60 @@ async def test_spa_and_url_base(tmp_path: Path) -> None:
         assert (await c.get("/api/v1/packages")).status_code == 404
         spec = (await c.get("/ferryarr/api/openapi.json")).json()
         assert "/api/v1/packages" in spec["paths"]
+
+
+async def test_archive_passwords_endpoint(settings) -> None:
+    pw = [secrets.token_hex(8), secrets.token_hex(8)]
+    async with app_client(settings) as c:
+        assert (await c.get("/api/v1/settings/archive_passwords")).json() == {"items": []}
+        r = await c.patch("/api/v1/settings", json={"archive_passwords": pw})
+        assert r.status_code == 200 and r.json()["archive_passwords"]["value"] == {"count": 2}
+        assert pw[0] not in (await c.get("/api/v1/settings")).text
+        assert (await c.get("/api/v1/settings/archive_passwords")).json() == {"items": pw}
+
+
+async def test_server_settings_endpoint(tmp_path: Path) -> None:
+    key = secrets.token_hex(16)
+    s = make_settings(tmp_path, api_key=key, url_base="/ferry", log_level="warning")
+    async with app_client(s) as c:
+        r = await c.get("/ferry/api/v1/settings/server")
+        assert r.status_code == 200
+        assert key not in r.text
+    assert r.json() == {
+        "auth": "none",
+        "api_key_set": True,
+        "url_base": "/ferry",
+        "download_dir": str(s.download_dir),
+        "log_level": "warning",
+        "config_dir": str(s.config_dir),
+    }
+
+
+async def test_system_logs(settings) -> None:
+    import logging
+
+    from ferryarr import logbuffer
+
+    async with app_client(settings) as c:
+        marker = secrets.token_hex(6)
+        logging.getLogger("ferryarr.test").info("first %s", marker)
+        logging.getLogger("ferryarr.test").debug("hidden %s", marker)  # below INFO: not kept
+        logging.getLogger("ferryarr.test").warning("second %s", marker)
+        items = (await c.get("/api/v1/system/logs", params={"limit": 1000})).json()["items"]
+        mine = [i for i in items if marker in i["message"]]
+        assert [(i["level"], i["logger"], i["message"]) for i in mine] == [
+            ("INFO", "ferryarr.test", f"first {marker}"),
+            ("WARNING", "ferryarr.test", f"second {marker}"),
+        ]
+        assert mine[0]["ts"] <= mine[1]["ts"] and "T" in mine[0]["ts"]
+        last = (await c.get("/api/v1/system/logs", params={"limit": 1})).json()["items"]
+        assert last == [mine[1]]
+        assert (await c.get("/api/v1/system/logs", params={"limit": 1001})).status_code == 422
+    # Attached once, however many apps are created.
+    async with app_client(settings):
+        pass
+    handlers = [
+        h for h in logging.getLogger("ferryarr").handlers if isinstance(h, logbuffer.RingBufferHandler)
+    ]
+    assert len(handlers) == 1
+    assert handlers[0].records.maxlen == 1000

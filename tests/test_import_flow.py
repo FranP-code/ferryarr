@@ -18,6 +18,7 @@ from ferryarr.arr import importer as importer_mod
 from ferryarr.db.models import Event
 from tests.conftest import FakeHost, app_client, make_settings, wait_for
 from tests.fakearr import FakeArr
+from tests.fakearr import load as load_fixture
 
 MOVIE = "Big.Buck.Bunny.2008.1080p.WEB-DL.Latino.x264-FERRY.mkv"
 EP1 = "Superman.1941.S01E01.The.Mad.Scientist.720p.WEB-DL.Latino.x264-FERRY.mkv"
@@ -111,7 +112,13 @@ async def test_movie_package_auto_imports_with_forced_language(stack: Stack) -> 
         )
         p = await settle(c, pid)
         assert p["import_state"] == "imported", p["import_summary"]
-        assert p["target"] == {"app": "radarr", "id": 1, "title": "Big Buck Bunny (2008)"}
+        assert p["target"] == {
+            "app": "radarr",
+            "id": 1,
+            "title": "Big Buck Bunny (2008)",
+            "poster": None,  # the recorded library has no images
+            "year": 2008,
+        }
         review = (await c.get(f"/api/v1/packages/{pid}/review")).json()
 
     # The ManualImport command: move, the forced language by its Radarr id (37), the movie, only the video.
@@ -607,3 +614,208 @@ async def test_restart_mid_import_confirms_instead_of_reimporting(stack: Stack) 
             kinds = [e.kind for e in s.scalars(select(Event).where(Event.package_id == pid))]
     assert len(stack.sonarr.posted_commands) == 1  # confirmed, not imported twice
     assert "package.import.imported" in kinds
+
+
+# --- M4 API additions -----------------------------------------------------------------------------------
+async def test_arr_connection_set_in_ui_is_used_and_never_returned(stack: Stack) -> None:
+    from ferryarr.db.models import Setting
+
+    # No *arr env settings: everything comes from the UI. The fake transport answers whatever the URL.
+    s = make_settings(stack.tmp, download_dir=stack.downloads, arr_path_map=f"{stack.data}:/data")
+    async with app_client(s) as c:
+        st = c.app.state.ferryarr  # type: ignore[attr-defined]
+        st.engine.arr._transport_factory = lambda app: stack.radarr.transport
+        body = (await c.get("/api/v1/settings")).json()
+        assert body["radarr_api_key"] == {"value": {"set": False}, "locked": False}
+        assert body["radarr_url"] == {"value": "", "locked": False}
+        assert (await c.get("/api/v1/targets/radarr/library")).status_code == 409
+
+        r = await c.patch(
+            "/api/v1/settings",
+            json={"radarr_url": "http://127.0.0.1:9", "radarr_api_key": stack.radarr.api_key},
+        )
+        assert r.status_code == 200, r.text
+        assert stack.radarr.api_key not in r.text
+        assert r.json()["radarr_api_key"] == {"value": {"set": True}, "locked": False}
+        assert r.json()["radarr_url"]["value"] == "http://127.0.0.1:9"
+        with st.sessions() as db:
+            row = db.get(Setting, "radarr_api_key")
+            assert row is not None and row.value == stack.radarr.api_key  # the raw string
+        lib = (await c.get("/api/v1/targets/radarr/library")).json()["items"]
+        assert [m["title"] for m in lib] == ["Big Buck Bunny"]
+        assert "radarr" in st.engine.arr._library
+        system = (await c.get("/api/v1/system")).json()
+        assert system["arr"]["radarr"]["configured"] is True
+        for path in ("/api/v1/settings", "/api/v1/system", "/api/system"):
+            assert stack.radarr.api_key not in (await c.get(path)).text, path
+
+        # Clearing the key: unconfigured again, and the cached library is gone.
+        r = await c.patch("/api/v1/settings", json={"radarr_api_key": ""})
+        assert r.json()["radarr_api_key"]["value"] == {"set": False}
+        assert st.engine.arr._library == {}
+        assert (await c.get("/api/v1/targets/radarr/library")).status_code == 409
+        assert (await c.patch("/api/v1/settings", json={"radarr_api_key": 12})).status_code == 422
+
+    # Env wins and locks.
+    async with stack.client() as c:
+        body = (await c.get("/api/v1/settings")).json()
+        assert body["radarr_api_key"] == {"value": {"set": True}, "locked": True}
+        assert body["radarr_url"] == {"value": "http://radarr.test", "locked": True}
+        assert (await c.patch("/api/v1/settings", json={"radarr_url": "http://x"})).status_code == 409
+
+
+async def test_arr_test_endpoint(stack: Stack) -> None:
+    lidarr = FakeArr("lidarr", secrets.token_hex(16))
+    async with stack.client() as c:
+        fakes = {"radarr": stack.radarr, "sonarr": stack.sonarr, "lidarr": lidarr}
+        c.app.state.ferryarr.engine.arr._transport_factory = lambda app: fakes[app].transport  # type: ignore[attr-defined]
+
+        r = await c.post("/api/v1/arr/radarr/test")
+        assert r.status_code == 200
+        version = load_fixture("radarr-system-status")["version"]
+        assert r.json() == {"ok": True, "version": version, "error": None}
+
+        wrong = secrets.token_hex(16)
+        r = await c.post("/api/v1/arr/sonarr/test", json={"api_key": wrong})
+        body = r.json()
+        assert r.status_code == 200 and body["ok"] is False and body["version"] is None
+        assert "401" in body["error"] and wrong not in r.text and stack.sonarr.api_key not in r.text
+        # Empty fields fall back to the stored ones.
+        assert (await c.post("/api/v1/arr/sonarr/test", json={"url": "", "api_key": ""})).json()["ok"] is True
+
+        r = await c.post("/api/v1/arr/lidarr/test", json={})
+        assert r.json() == {"ok": False, "version": None, "error": "not configured"}
+        r = await c.post(
+            "/api/v1/arr/lidarr/test", json={"url": "http://lidarr.test", "api_key": lidarr.api_key}
+        )
+        assert r.json()["ok"] is True and r.json()["error"] is None
+        r = await c.post("/api/v1/arr/radarr/test", json={"url": "ftp://radarr.test"})
+        assert r.json()["ok"] is False and "http" in r.json()["error"]
+        assert (await c.post("/api/v1/arr/nope/test")).status_code == 404
+
+    # Only GET system/status, through the right API version.
+    assert [(q.method, q.url.path) for q in lidarr.requests] == [("GET", "/api/v1/system/status")]
+    assert {(q.method, q.url.path) for q in stack.sonarr.requests} == {("GET", "/api/v3/system/status")}
+
+
+async def test_per_app_defaults_and_qualities(stack: Stack) -> None:
+    import json as _json
+
+    stack.radarr = FakeArr(
+        "radarr", stack.radarr.api_key, empty_library=True, path_map=("/data", str(stack.data))
+    )
+    async with stack.client(default_quality_profile="HD-1080p", default_root_folder="/nope") as c:
+        r = await c.patch(
+            "/api/v1/settings",
+            json={
+                "default_root_folders": {"radarr": "/data/movies"},
+                "default_quality_profiles": {"radarr": "HD-720p"},
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["default_root_folders"] == {"value": {"radarr": "/data/movies"}, "locked": False}
+        bad = await c.patch("/api/v1/settings", json={"default_root_folders": {"plex": "/x"}})
+        assert bad.status_code == 422
+
+        radarr = (await c.get("/api/v1/targets/radarr/options")).json()
+        assert radarr["defaults"]["root_folder"] == "/data/movies"
+        assert radarr["defaults"]["quality_profile"] == "HD-720p"
+        sonarr = (await c.get("/api/v1/targets/sonarr/options")).json()
+        assert sonarr["defaults"]["root_folder"] == "/nope"  # no per-app value: the global one
+        assert sonarr["defaults"]["quality_profile"] == "HD-1080p"
+        defs = _json.loads((Path(__file__).parent / "fixtures/arr/radarr-qualitydefinition.json").read_text())
+        assert radarr["qualities"] == [{"id": d["quality"]["id"], "name": d["quality"]["name"]} for d in defs]
+        assert radarr["qualities"][0] == {"id": 0, "name": "Unknown"}
+
+        r = await c.post("/api/v1/targets/radarr", json={"tmdb_id": 10378})
+        assert r.status_code == 201, r.text
+    assert stack.radarr.added[0]["qualityProfileId"] == 3  # HD-720p, the per-app default
+    assert stack.radarr.added[0]["rootFolderPath"] == "/data/movies"
+
+
+async def test_package_target_keeps_poster_and_year(stack: Stack) -> None:
+    poster = "https://image.tmdb.org/t/p/original/poster.jpg"
+    stack.radarr.items[1]["images"] = [{"coverType": "poster", "remoteUrl": poster}]
+    async with stack.client() as c:
+        r = await c.post(
+            "/api/v1/packages",
+            json={"links": [stack.url(MOVIE)], "start": False, "target": {"app": "radarr", "id": 1}},
+        )
+        assert r.status_code == 201, r.text
+        pid = r.json()["id"]
+        assert r.json()["target"] == {
+            "app": "radarr",
+            "id": 1,
+            "title": "Big Buck Bunny (2008)",
+            "poster": poster,
+            "year": 2008,
+        }
+        r = await c.put(f"/api/v1/packages/{pid}/target", json={"app": "sonarr", "id": 1})
+        assert r.json()["target"] == {
+            "app": "sonarr",
+            "id": 1,
+            "title": "Superman (1941)",
+            "poster": None,
+            "year": 1941,
+        }
+        listed = (await c.get("/api/v1/packages")).json()["items"][0]
+        assert listed["target"]["year"] == 1941
+        r = await c.put(f"/api/v1/packages/{pid}/target", json={"app": None})
+        assert r.json()["target"] is None
+        from ferryarr.db.models import Package
+
+        with c.app.state.ferryarr.sessions() as s:  # type: ignore[attr-defined]
+            pkg = s.get(Package, pid)
+            assert pkg is not None and pkg.target_meta == {}
+
+
+async def test_history_packages(stack: Stack) -> None:
+    async with stack.client() as c:
+        imported = await create(c, "Movie pkg", [stack.url(MOVIE)], {"app": "radarr", "id": 1})
+        await settle(c, imported)
+        review = await create(
+            c, "Superman review", [stack.url(EP1), stack.url(BONUS)], {"app": "sonarr", "id": 1}
+        )
+        assert (await settle(c, review))["import_state"] == "needs_review"
+        plain = await create(c, "Just a download", [stack.url("notes.bin", 1000)], None)
+        failed = await create(c, "Broken", [stack.fh.url(10, "gone.bin", status="404")], None)
+
+        async def finished() -> bool:
+            ps = {p["id"]: p for p in (await c.get("/api/v1/packages")).json()["items"]}
+            return ps[plain]["status"] == "done" and ps[failed]["status"] == "failed"
+
+        await wait_for(finished, what="plain done and broken failed")
+
+        r = await c.get("/api/v1/history/packages")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["counts"] == {"all": 3, "imported": 1, "downloaded": 1, "failed": 1}
+        ids = [i["id"] for i in body["items"]]
+        assert set(ids) == {imported, plain, failed} and review not in ids
+        stamps = [(i["finished_at"], i["id"]) for i in body["items"]]
+        assert stamps == sorted(stamps, reverse=True)
+
+        (item,) = (await c.get("/api/v1/history/packages", params={"filter": "imported"})).json()["items"]
+        assert item["id"] == imported and item["import_state"] == "imported"
+        assert "files" not in item and "links" not in item
+        assert item["file_count"] == 1 and item["imported_at"]
+        assert item["target"]["title"] == "Big Buck Bunny (2008)"
+        assert item["import_summary"]["imported"] == 1
+        (f,) = item["import_files"]
+        assert f["path"] == MOVIE and f["state"] == "imported" and f["error"] is None
+        assert f["imported_path"].endswith(MOVIE)
+
+        def ids_for(**params: str) -> Any:
+            return c.get("/api/v1/history/packages", params=params)
+
+        assert [i["id"] for i in (await ids_for(filter="downloaded")).json()["items"]] == [plain]
+        failed_items = (await ids_for(filter="failed")).json()["items"]
+        assert [i["id"] for i in failed_items] == [failed]
+        assert failed_items[0]["imported_at"] is None and failed_items[0]["import_files"] == []
+        # q matches the target title too, case-insensitively; counts ignore filter and q.
+        r = await ids_for(q="BUCK bunny")
+        assert [i["id"] for i in r.json()["items"]] == [imported]
+        assert r.json()["counts"]["all"] == 3
+        assert (await ids_for(q="just a")).json()["items"][0]["id"] == plain
+        assert len((await c.get("/api/v1/history/packages", params={"limit": 1})).json()["items"]) == 1
+        assert (await ids_for(filter="bogus")).status_code == 422

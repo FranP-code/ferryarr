@@ -15,6 +15,7 @@ from sqlalchemy import Engine as SAEngine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from ferryarr import logbuffer
 from ferryarr.buildinfo import build_info
 from ferryarr.config import Settings, get_settings
 from ferryarr.db.session import make_engine, make_session_factory, migrate
@@ -41,6 +42,7 @@ class AppState:
 
 def create_app(settings: Settings | None = None, *, start_engine: bool = True) -> FastAPI:
     settings = settings or get_settings()
+    logbuffer.install(settings.log_level)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

@@ -12,7 +12,7 @@
 | `src/ferryarr/api/` | REST API under `/api/v1`, `/api/system`, `/healthz`, SSE at `/api/v1/events`. |
 | `src/ferryarr/arr/` | *arr integration (M3, see `docs/arr-import.md`): `client.py` typed Radarr/Sonarr clients (timeouts, GET retries on 5xx, key never logged, read-only mode for the selftest); `service.py` targets (cached library, lookup, add without search); `naming.py` our own release-name parse (samples/extras, SxxEyy, 1x02, Capitulo N, absolute); `importer.py` scan → review list → ManualImport → confirm → cleanup. `engine/imports.py` runs it from the scheduler. |
 | `src/ferryarr/selftest.py` | `ferryarr selftest`. |
-| `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI. Playwright smoke in `web/e2e/`. |
+| `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI (see "The web UI" below). Playwright suite in `web/e2e/`. |
 | `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a stateful fake Radarr/Sonarr built from recorded Radarr 6.4 / Sonarr 4.0 responses (refuses an add that would search, simulates scan, ManualImport, history and files); `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
 
 ## Adding a host plugin
@@ -46,7 +46,7 @@ Triggers: pull requests, pushes to `main`, `v*` tags and manual dispatch.
 |---|---|
 | `verify` | Installs 7-Zip with the RAR codec (`7zip`, `7zip-rar`), then runs `./scripts/verify.sh`: ruff check, ruff format --check, pyright, pytest, then biome, tsc, vitest and the Vite build. `FERRYARR_REQUIRE_7Z=1` makes the archive tests fail instead of skip when 7-Zip or the RAR codec is missing (locally they skip). |
 | `secrets` | The gitleaks CLI (pinned release, checksum-verified) over the full git history. |
-| `e2e` | Builds the image and runs `tests/e2e/run.sh`: docker compose starts ferryarr (as `1000:1000` plus group `10000`, with empty bind-mounted `/config` and `/data`) next to the fake file host. Through the public API it resolves a multi-file package (with and without Range and Content-Disposition), kills the ferryarr container mid-download, starts it again, and checks the queue continues (Range resume, or restart from zero when the server ignores Range), the final sizes and sha256, and the file mode (`UMASK=002`). Then a package whose files come from the fake MediaFire (a folder) and the fake Google Drive (a file behind the large-file confirm step) downloads and its password-protected multi-part RAR5 is extracted with a password from the global list (`FERRYARR_HOST_BASE_URLS` points both plugins at the fake host). Then it runs the Playwright smoke (Add, Queue updating live over SSE, done) at 1280 and 390 px, and `ferryarr selftest --json` inside the container with samples pointing at the fake host. Then `tests/e2e/arr_driver.py` runs against the **real** Radarr and Sonarr (pinned `lscr.io/linuxserver` images, API keys generated per run and passed as `RADARR__AUTH__APIKEY` / `SONARR__AUTH__APIKEY`, one `/data` bind mount at the same path in all three containers): root folders are created through their API, Big Buck Bunny (TMDB 10378) and Superman (1941) (TVDB 102621) are added through ferryarr with search off (falls back to the recorded lookup if the metadata servers are down, and logs `FALLBACK`), a movie package and a 2-episode package (ffmpeg-made videos from `tests/e2e/make-media.sh`, served by the fake host) import with `Spanish (Latino)`, the package dirs are gone, an unmatched file goes to review, gets its episode and imports, a second copy of the movie needs the replace confirmation, and neither app ran a search. The selftest at the end must report the `arr:<app>:*` checks green. |
+| `e2e` | Builds the image and runs `tests/e2e/run.sh`: docker compose starts ferryarr (as `1000:1000` plus group `10000`, with empty bind-mounted `/config` and `/data`) next to the fake file host. Through the public API it resolves a multi-file package (with and without Range and Content-Disposition), kills the ferryarr container mid-download, starts it again, and checks the queue continues (Range resume, or restart from zero when the server ignores Range), the final sizes and sha256, and the file mode (`UMASK=002`). Then a package whose files come from the fake MediaFire (a folder) and the fake Google Drive (a file behind the large-file confirm step) downloads and its password-protected multi-part RAR5 is extracted with a password from the global list (`FERRYARR_HOST_BASE_URLS` points both plugins at the fake host). Then `tests/e2e/arr_driver.py` runs against the **real** Radarr and Sonarr (pinned `lscr.io/linuxserver` images, API keys generated per run and passed as `RADARR__AUTH__APIKEY` / `SONARR__AUTH__APIKEY`, one `/data` bind mount at the same path in all three containers): root folders are created through their API, Big Buck Bunny (TMDB 10378) and Superman (1941) (TVDB 102621) are added through ferryarr with search off (falls back to the recorded lookup if the metadata servers are down, and logs `FALLBACK`), a movie package and a 2-episode package (ffmpeg-made videos from `tests/e2e/make-media.sh`, served by the fake host) import with `Spanish (Latino)`, the package dirs are gone, an unmatched file goes to review, gets its episode and imports, a second copy of the movie needs the replace confirmation, and neither app ran a search. Then the Playwright UI suite runs (see "The web UI"), and `ferryarr selftest --json` inside the container with samples pointing at the fake host; it must report the `arr:<app>:*` checks green. The page screenshots are uploaded as the `ui-screenshots` artifact. |
 | `image` | Builds and pushes `ghcr.io/franp-code/ferryarr` with `GITHUB_TOKEN`. Pull requests from this repo get `:pr-<N>` (fork PRs build without pushing). `main` gets `:edge` and `:sha-<7>`. A `vX.Y.Z` tag gets `:X.Y.Z`, `:X.Y` and `:latest` for `linux/amd64,linux/arm64`. The image carries `FERRYARR_COMMIT` = the PR head sha (not the merge sha) or the pushed sha, which `/api/system` reports; the job checks it after pushing. Uses the buildx GHA cache. |
 
 Run the e2e stack yourself (needs Docker and a built image):
@@ -99,3 +99,30 @@ It exits 0 only when every required check passed. The PR is ready once the live 
 as the selftest (optional samples that fail are reported as xfail). CI never requires it. MEGA samples need
 `megatools` and the RAR5 sample needs a RAR codec (7-Zip with `7zip-rar`, or `unrar`); the image has both. When you change the sample list, measure each file with `curl -sIL <url>` and record the
 exact size. Prefer immutable URLs (release assets) and files of 10 MB or less.
+
+## The web UI
+
+`web/src/`: `App.tsx` is the shell (left sidebar with the live tide gauge, pause-all and the theme toggle; a top
+bar and menu on phones; the offline banner; an error boundary per page). `pages/` has one file per page: Queue,
+Add, Review (Needs review), History, Hosts, Settings, System. `components/ui.tsx` holds the shared pieces
+(buttons, status chips, skeletons, empty states, panels, switches); `components/TargetPicker.tsx` the library
+search / lookup-and-add picker; `components/Poster.tsx` target posters. `lib/store.ts` keeps packages live over
+SSE and reconnects with exponential backoff (1 s … 30 s); `lib/theme.ts` and the inline script in `index.html`
+apply the remembered theme before the first paint. Colours are tokens in `index.css` (`@theme`), redefined
+for `[data-theme="light"]`.
+
+Unit tests (`*.test.tsx`, vitest + Testing Library) stub `fetch`. The Playwright suite in `web/e2e/` runs in
+file order with one worker against the CI e2e stack, at 1280 px (`desktop`) and 390 px (`mobile`):
+
+| Spec | Covers |
+|---|---|
+| `01-smoke` | Add plain links, live progress over SSE, done, System commit. |
+| `02-arr-flows` | (desktop) Add → download → auto-import into the real Sonarr, done in the UI (target picker, Ctrl+Enter); History; the review flow (season/episode pickers, import); the replace-existing confirmation with the real Radarr. |
+| `03-queue` | File, package and global pause/resume; retry of a failed file; priority menu; drag (or keyboard) reorder; remove with files; the offline banner while SSE is down, gone after the backoff reconnects. |
+| `04-pages` | Every page: axe-core (no `serious`/`critical` violations), no horizontal overflow (`scrollWidth <= innerWidth`), a full-page screenshot into `SCREENSHOTS_DIR` (default `docs/screenshots/`); the light theme. |
+| `05-manage` | (desktop) Settings (Test against the real apps, env locks, speed limit, passwords), Hosts (concurrency, write-only credentials), System (DB size, logs, API docs). |
+
+Run it against any running ferryarr: `cd web && FERRYARR_E2E_URL=http://127.0.0.1:8484/ FAKEHOST_URL=http://127.0.0.1:8080 pnpm exec playwright test`
+(with `python tests/fakehost/server.py --port 8080` and `FERRYARR_ALLOW_PRIVATE_URLS=true`). Without
+`SONARR_PUBLIC`, `02-arr-flows` skips. `docs/screenshots/` is refreshed from a run on the e2e stack (the CI
+`ui-screenshots` artifact, or `SCREENSHOTS_DIR` locally).
