@@ -56,6 +56,22 @@ export async function expectNoHorizontalOverflow(page: Page, what: string) {
 
 export async function screenshot(page: Page, name: string) {
   mkdirSync(screenshotsDir, { recursive: true });
+  // Posters are lazy: load them all (a full-page shot doesn't scroll), then wait until each has settled.
+  await page.evaluate(async () => {
+    const imgs = [...document.images];
+    for (const img of imgs) img.loading = "eager";
+    await Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? null
+          : new Promise((done) => {
+              img.addEventListener("load", done, { once: true });
+              img.addEventListener("error", done, { once: true });
+              setTimeout(done, 5000);
+            }),
+      ),
+    );
+  });
   await page.screenshot({
     path: resolve(screenshotsDir, `${name}.png`),
     fullPage: true,
