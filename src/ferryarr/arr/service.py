@@ -180,19 +180,24 @@ class ArrService:
         """Add a movie (by TMDB id) or a series (by TVDB id): monitored, never searched. When it's already
         in the library, the existing item comes back (``added: false``)."""
         async with self.client(app) as c:
-            roots = await c.root_folders()
-            profiles = await c.quality_profiles()
-            root = _pick_root(roots, root_folder or self._get_setting("default_root_folder"))
-            wanted_profile = quality_profile or self._get_setting("default_quality_profile")
-            profile_id = _pick_profile(profiles, wanted_profile)
             # The library is checked first: Radarr's /movie/lookup/tmdb carries no `id` even for a movie
-            # that is already added (verified on Radarr 6.4), so the lookup can't tell.
+            # that is already added (verified on Radarr 6.4), so the lookup can't tell. Root folder and
+            # profile only matter for a new item, so they're resolved after.
+
+            async def creation_options() -> tuple[str, int]:
+                roots = await c.root_folders()
+                profiles = await c.quality_profiles()
+                root = _pick_root(roots, root_folder or self._get_setting("default_root_folder"))
+                wanted_profile = quality_profile or self._get_setting("default_quality_profile")
+                return root, _pick_profile(profiles, wanted_profile)
+
             if isinstance(c, RadarrClient):
                 if not tmdb_id:
                     raise TargetError("tmdb_id is required to add a movie")
                 existing = next((m for m in await c.movies() if m.get("tmdbId") == tmdb_id), None)
                 if existing is not None:
                     return {"added": False, "item": movie_view(existing)}
+                root, profile_id = await creation_options()
                 found = await c.lookup_tmdb(tmdb_id)
                 created = await c.add_movie(found, root_folder=root, quality_profile_id=profile_id)
                 view = movie_view(created)
@@ -203,6 +208,7 @@ class ArrService:
                 existing = next((x for x in await c.series_list() if x.get("tvdbId") == tvdb_id), None)
                 if existing is not None:
                     return {"added": False, "item": series_view(existing)}
+                root, profile_id = await creation_options()
                 results = await c.lookup(f"tvdb:{tvdb_id}")
                 found_s = next((r for r in results if r.get("tvdbId") == tvdb_id), None)
                 if found_s is None:

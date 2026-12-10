@@ -61,6 +61,12 @@ def test_no_episode(name: str) -> None:
     assert parse_episode(name) is None
 
 
+@pytest.mark.parametrize("name", ["Show.S01E001-E100.mkv", "Show.S01E05-E02.mkv", "Show 1x01-90 Latino.mkv"])
+def test_ranges_we_cant_expand_give_no_guess(name: str) -> None:
+    # Only the endpoints would be sent to Sonarr and the file mislabelled: leave it for review instead.
+    assert parse_episode(name) is None
+
+
 def test_match_season_episode_against_the_series() -> None:
     eps = load("sonarr-episode-list")
     found = match_episodes(EpisodeGuess("SxxEyy", season=1, episodes=(1, 2)), eps)

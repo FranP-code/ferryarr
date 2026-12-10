@@ -11,7 +11,8 @@ images) and trimmed. The fake is stateful where the import flow needs it:
   apps, passing ``movieId``/``seriesId`` scans the item's *library* folder instead.
 - ``POST /command`` (``ManualImport``) moves each file into the library folder, records a
   ``downloadFolderImported`` history entry and a movie/episode file, and finishes on the next poll.
-  ``fail_import`` makes the command fail like the recorded "File doesn't exist" case.
+  ``fail_import`` makes the command fail like the recorded "File doesn't exist" case, ``skip_import`` leaves
+  named files alone (a per-file failure), ``hold_commands`` keeps commands "started".
 """
 
 from __future__ import annotations
@@ -52,6 +53,8 @@ class FakeArr:
         self.path_map = path_map  # (arr prefix, local prefix)
         self.library_root = library_root
         self.fail_import: str | None = None
+        self.hold_commands = False  # commands stay "started" until this is cleared
+        self.skip_import: set[str] = set()  # file names the command leaves alone (a per-file failure)
         self.server_errors: dict[str, int] = {}  # path -> number of 503s to answer first
         self.commands: dict[int, dict[str, Any]] = {}
         self.posted_commands: list[dict[str, Any]] = []
@@ -299,7 +302,7 @@ class FakeArr:
         cmd["polls"] += 1
         if cmd["status"] == "queued":
             cmd["status"] = "started"
-        elif cmd["status"] == "started":
+        elif cmd["status"] == "started" and not self.hold_commands:
             self.execute(cmd)
         return {k: v for k, v in cmd.items() if k != "polls"}
 
@@ -314,6 +317,8 @@ class FakeArr:
             )
             return
         for f in cmd["body"]["files"]:
+            if Path(f["path"]).name in self.skip_import:
+                continue  # like the real apps: one file failing doesn't fail the command
             src = self.local(f["path"])
             if not src.exists():
                 cmd.update(

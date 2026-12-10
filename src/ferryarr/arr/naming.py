@@ -133,9 +133,16 @@ def _numbers(text: str) -> list[int]:
     return [int(n) for n in re.findall(r"\d{1,3}", text)]
 
 
-def _expand(nums: list[int], ranged: bool) -> tuple[int, ...]:
-    if ranged and len(nums) == 2 and nums[1] > nums[0] and nums[1] - nums[0] < 50:
-        return tuple(range(nums[0], nums[1] + 1))
+MAX_RANGE = 50  # longest episode range we expand (a season pack is several files, not one)
+
+
+def _expand(nums: list[int], ranged: bool) -> tuple[int, ...] | None:
+    """The episode numbers of a match; ``None`` for a range we can't expand completely (backwards or
+    longer than ``MAX_RANGE``): sending only its endpoints would mislabel the file."""
+    if ranged and len(nums) == 2:
+        if nums[1] > nums[0] and nums[1] - nums[0] < MAX_RANGE:
+            return tuple(range(nums[0], nums[1] + 1))
+        return None
     out: list[int] = []
     for n in nums:
         if n not in out:
@@ -150,11 +157,13 @@ def parse_episode(name: str) -> EpisodeGuess | None:
     if m:
         tail = m.group(2)
         ranged = bool(re.search(r"\d-e?\d", tail))
-        return EpisodeGuess("SxxEyy", season=int(m.group(1)), episodes=_expand(_numbers(tail), ranged))
+        eps = _expand(_numbers(tail), ranged)
+        return EpisodeGuess("SxxEyy", season=int(m.group(1)), episodes=eps) if eps else None
     m = _X.search(stem)
     if m:
         nums = [int(m.group(2)), *_numbers(m.group(3))]
-        return EpisodeGuess("1x02", season=int(m.group(1)), episodes=_expand(nums, bool(m.group(3))))
+        eps = _expand(nums, bool(m.group(3)))
+        return EpisodeGuess("1x02", season=int(m.group(1)), episodes=eps) if eps else None
     m = _WORD.search(stem)
     if m:
         n = int(m.group(1))

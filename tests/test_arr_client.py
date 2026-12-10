@@ -339,6 +339,18 @@ async def test_service_add_validates_root_and_profile(tmp_path) -> None:  # type
     assert r.added == []
 
 
+async def test_service_add_existing_item_skips_creation_options(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # Already in the library: returned as is, even with a stale default profile and an unknown root folder.
+    r = FakeArr("radarr", secrets.token_hex(16))
+    s = FakeArr("sonarr", secrets.token_hex(16))
+    svc = _service(tmp_path, {"radarr": r, "sonarr": s}, default_quality_profile="Gone")
+    got = await svc.add("radarr", tmdb_id=10378, root_folder="/nope")
+    assert got["added"] is False and got["item"]["id"] == 1
+    got = await svc.add("sonarr", tvdb_id=102621, root_folder="/nope")
+    assert got["added"] is False and got["item"]["id"] == 1
+    assert r.added == [] and s.added == []
+
+
 async def test_service_unconfigured_app(tmp_path) -> None:  # type: ignore[no-untyped-def]
     svc = ArrService(make_settings(tmp_path))
     with pytest.raises(TargetError) as exc:

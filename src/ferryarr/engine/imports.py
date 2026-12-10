@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from ferryarr.arr import importer
-from ferryarr.arr.client import ArrError, LanguageNotFound
+from ferryarr.arr.client import TERMINAL_COMMAND_STATES, ArrError, LanguageNotFound
 from ferryarr.arr.importer import ImportBlocked, Target
 from ferryarr.arr.service import TargetError, target_title
 from ferryarr.db.models import Event, FileState, ImportState, Package, PackageStatus, PostState
@@ -50,10 +50,14 @@ class ImportManager:
         """After a restart, an import that was in flight is confirmed again (or re-scanned)."""
         with self.sessions.begin() as s:
             for pkg in s.scalars(select(Package).where(Package.import_state == ImportState.importing)):
-                detail = dict(pkg.import_detail or {})
-                detail["resume"] = True
-                pkg.import_detail = detail
-                pkg.import_state = ImportState.pending
+                self._requeue_resume(pkg)
+
+    @staticmethod
+    def _requeue_resume(pkg: Package) -> None:
+        detail = dict(pkg.import_detail or {})
+        detail["resume"] = True
+        pkg.import_detail = detail
+        pkg.import_state = ImportState.pending
 
     def schedule(self, s: Any) -> None:
         for pid in s.scalars(select(Package.id).where(Package.import_state == ImportState.pending)):
@@ -95,6 +99,7 @@ class ImportManager:
                 raise TargetError("target id is required")
             item = await self.engine.arr.item(app, item_id)
             title = target_title(item)
+        self._check_target_open(package_id)  # before cancelling: never interrupt a running import
         await self.cancel(package_id)
         with self.sessions.begin() as s:
             pkg = s.get(Package, package_id)
@@ -102,6 +107,10 @@ class ImportManager:
                 raise KeyError(package_id)
             if pkg.import_state not in OPEN_IMPORT:
                 state = pkg.import_state.value
+                if pkg.import_state == ImportState.importing:
+                    # The scan we cancelled had just started the import: let it resume and confirm.
+                    self._requeue_resume(pkg)
+                    self.engine.wake()
                 raise TargetError(f"the package is {state}: its target can't change now", 409)
             pkg.target_app = app or None
             pkg.target_id = item_id if app else None
@@ -119,6 +128,15 @@ class ImportManager:
             )
         self.engine._emit_package(package_id)
         self.engine.wake()
+
+    def _check_target_open(self, package_id: int) -> None:
+        with self.sessions() as s:
+            pkg = s.get(Package, package_id)
+            if pkg is None:
+                raise KeyError(package_id)
+            if pkg.import_state not in OPEN_IMPORT:
+                state = pkg.import_state.value
+                raise TargetError(f"the package is {state}: its target can't change now", 409)
 
     def review(self, package_id: int) -> dict[str, Any]:
         with self.sessions() as s:
@@ -160,6 +178,7 @@ class ImportManager:
                 raise TargetError(f"the package is {pkg.import_state.value}", 409)
             detail = dict(pkg.import_detail or {})
             app = pkg.target_app
+            snapshot = (pkg.target_app, pkg.target_id, pkg.import_detail)
         if not detail.get("files") or not app:
             raise TargetError("nothing to review yet: the package has no scan", 409)
         by_path = {f["path"]: dict(f) for f in detail["files"]}
@@ -200,27 +219,53 @@ class ImportManager:
         detail["files"] = [by_path[f["path"]] for f in detail["files"]]
         with self.sessions.begin() as s:
             pkg = s.get(Package, package_id)
-            if pkg is not None:
-                pkg.import_detail = detail
-                if pkg.import_state in (ImportState.failed, ImportState.partial, ImportState.none):
-                    pkg.import_state = ImportState.needs_review
+            if pkg is None:
+                raise KeyError(package_id)
+            if (pkg.target_app, pkg.target_id, pkg.import_detail) != snapshot or pkg.import_state in (
+                ImportState.importing,
+                ImportState.imported,
+            ):
+                raise TargetError("the package changed while saving: reload the review and try again", 409)
+            pkg.import_detail = detail
+            if pkg.import_state in (ImportState.failed, ImportState.partial, ImportState.none):
+                pkg.import_state = ImportState.needs_review
         self.engine._emit_package(package_id)
 
     async def rescan(self, package_id: int) -> None:
+        """A fresh scan that always ends in review. It supersedes a queued import (``go``) and a scan that
+        is still running."""
+        self._check_rescan(package_id)
+        await self.cancel(package_id)
         with self.sessions.begin() as s:
             pkg = s.get(Package, package_id)
             if pkg is None:
                 raise KeyError(package_id)
-            if not self.ready_for_import(pkg):
-                raise TargetError("the package needs a target and finished downloads/extraction first", 409)
-            if pkg.import_state in (ImportState.importing, ImportState.imported):
-                raise TargetError(f"the package is {pkg.import_state.value}", 409)
+            if pkg.import_state == ImportState.importing:
+                self._requeue_resume(pkg)  # the cancelled task had started the import: confirm it
+                self.engine.wake()
+            self._check_rescan_pkg(pkg)
             detail = dict(pkg.import_detail or {})
+            detail.pop("go", None)
             detail["force_review"] = True
             pkg.import_detail = detail
             pkg.import_state = ImportState.pending
         self.engine._emit_package(package_id)
         self.engine.wake()
+
+    def _check_rescan(self, package_id: int) -> None:
+        with self.sessions() as s:
+            pkg = s.get(Package, package_id)
+            if pkg is None:
+                raise KeyError(package_id)
+            self._check_rescan_pkg(pkg)
+
+    def _check_rescan_pkg(self, pkg: Package) -> None:
+        if not self.ready_for_import(pkg):
+            raise TargetError("the package needs a target and finished downloads/extraction first", 409)
+        if pkg.import_state in (ImportState.importing, ImportState.imported):
+            raise TargetError(f"the package is {pkg.import_state.value}", 409)
+        if (pkg.import_detail or {}).get("resume"):
+            raise TargetError("an earlier import command is still being confirmed: wait for it", 409)
 
     async def start_import(self, package_id: int, replace_existing: bool | None = None) -> None:
         """Import what the review shows. Refuses (ImportBlocked) while a problem remains."""
@@ -279,9 +324,14 @@ class ImportManager:
             auto = bool(self.engine.store.get("auto_import")) if auto_opt is None else bool(auto_opt)
         try:
             async with self.engine.arr.client(target.app) as client:
-                if detail.get("resume") and (detail.get("command") or {}).get("id"):
+                if _unresolved_command(detail):
+                    # A command the *arr accepted but we never saw end (restart, or polling failed): confirm
+                    # it before anything else, so the same files are never sent twice.
+                    detail.pop("go", None)
+                    detail.pop("force_review", None)
                     await self._resume(client, package_id, detail)
                     return
+                detail.pop("resume", None)
                 go = bool(detail.pop("go", False))
                 force_review = bool(detail.pop("force_review", False))
                 if not go:
@@ -297,11 +347,16 @@ class ImportManager:
                     )
                     self._finish(package_id, ImportState.needs_review, detail)
                     return
+                if go and await importer.refresh_existing_file(client, detail):
+                    # The movie got a file after the review (another package, or by hand): ask again.
+                    issues = importer.problems(detail, replace_confirmed=bool(detail.get("replace_existing")))
                 if issues:
                     self._finish(package_id, ImportState.needs_review, {**detail, "review_reasons": issues})
                     return
                 self._set(package_id, ImportState.importing, detail)
-                await importer.run_import(client, detail)
+                await importer.run_import(
+                    client, detail, on_submitted=lambda d: self._set(package_id, ImportState.importing, d)
+                )
                 self._conclude(package_id, detail)
         except LanguageNotFound as exc:
             self._finish(package_id, ImportState.failed, {**detail, "error": str(exc)})
@@ -311,12 +366,7 @@ class ImportManager:
     async def _resume(self, client: Any, package_id: int, detail: dict[str, Any]) -> None:
         detail.pop("resume", None)
         self._set(package_id, ImportState.importing, detail)
-        cmd_id = int(detail["command"]["id"])
-        done = await client.wait_command(cmd_id, timeout=importer.COMMAND_TIMEOUT)
-        detail["command"].update(
-            status=done.get("status"), result=done.get("result"), message=done.get("message")
-        )
-        await importer.confirm(client, detail)
+        await importer.track(client, detail)
         self._conclude(package_id, detail)
 
     def _conclude(self, package_id: int, detail: dict[str, Any]) -> None:
@@ -324,6 +374,7 @@ class ImportManager:
         ok = [f for f in included if f.get("state") == "imported"]
         if ok and len(ok) == len(included):
             state = ImportState.imported
+            detail.pop("error", None)
         elif ok:
             state = ImportState.partial
         else:
@@ -419,6 +470,14 @@ class ImportManager:
             f.import_detail = {
                 k: r.get(k) for k in ("imported_path", "error", "exclude_reason", "episodes") if r.get(k)
             }
+
+
+def _unresolved_command(detail: dict[str, Any]) -> bool:
+    """A ManualImport the *arr accepted whose end we never saw (or never confirmed after a restart)."""
+    cmd = detail.get("command") or {}
+    if not cmd.get("id"):
+        return False
+    return bool(detail.get("resume")) or cmd.get("status") not in TERMINAL_COMMAND_STATES
 
 
 def to_arr(engine: Engine, local_path: str) -> str:

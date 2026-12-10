@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -147,22 +148,28 @@ async def scan(
         files.append(_merge_manual(entry, prev.get(c["path"])))
 
     for v in local_videos:
-        files.append(
-            {
-                "path": v["path"],
-                "relative_path": v["relativePath"],
-                "size": v["size"],
-                "quality": None,
-                "quality_name": None,
-                "parsed_languages": [],
-                "languages": [lang],
-                "rejections": [f"{client.app} did not list this file"],
-                "excluded": True,
-                "exclude_reason": extra_reason(v["relativePath"]) or f"{client.app} did not list this file",
-                "manual": False,
-                "state": "skipped",
-            }
-        )
+        entry = {
+            "path": v["path"],
+            "relative_path": v["relativePath"],
+            "size": v["size"],
+            "quality": None,
+            "quality_name": None,
+            "parsed_languages": [],
+            "languages": [lang],
+            "rejections": [f"{client.app} did not list this file"],
+            "excluded": True,
+            "exclude_reason": extra_reason(v["relativePath"]) or f"{client.app} did not list this file",
+            "manual": False,
+            "state": "skipped",
+        }
+        if isinstance(client, RadarrClient):
+            entry["movie_id"] = target.id
+        elif isinstance(client, SonarrClient):
+            entry.update(series_id=target.id, episodes=[], episode_source=None)
+        entry = _merge_manual(entry, prev.get(v["path"]))
+        if entry["manual"] and not entry["excluded"]:
+            entry["state"] = "pending"
+        files.append(entry)
 
     payload: dict[str, Any] = {
         "app": client.app,
@@ -172,21 +179,40 @@ async def scan(
         "files": files,
     }
     if isinstance(client, RadarrClient) and movie is not None:
-        mf = movie.get("movieFile") or {}
-        payload["existing_file"] = (
-            {
-                "path": mf.get("path"),
-                "relative_path": mf.get("relativePath"),
-                "quality": _quality_name(mf.get("quality")),
-                "languages": [x.get("name") for x in mf.get("languages") or []],
-                "size": mf.get("size"),
-            }
-            if movie.get("hasFile") and mf
-            else None
-        )
+        payload["existing_file"] = existing_movie_file(movie)
     if isinstance(client, SonarrClient):
         payload["series_episodes"] = [_ep_view(e) for e in episodes if (e.get("seasonNumber") or 0) >= 0]
     return payload
+
+
+def existing_movie_file(movie: dict[str, Any]) -> dict[str, Any] | None:
+    mf = movie.get("movieFile") or {}
+    if not (movie.get("hasFile") and mf):
+        return None
+    return {
+        "id": mf.get("id") or movie.get("movieFileId"),
+        "path": mf.get("path"),
+        "relative_path": mf.get("relativePath"),
+        "quality": _quality_name(mf.get("quality")),
+        "languages": [x.get("name") for x in mf.get("languages") or []],
+        "size": mf.get("size"),
+    }
+
+
+async def refresh_existing_file(client: ArrClient, payload: dict[str, Any]) -> bool:
+    """Re-read the movie's current file right before an import that reuses a reviewed list. A file that
+    appeared (or changed) since the review resets the replace confirmation. True when it changed."""
+    if not isinstance(client, RadarrClient):
+        return False
+    current = existing_movie_file(await client.movie(int(payload["target_id"])))
+    before = payload.get("existing_file")
+    changed = (current or {}).get("path") != (before or {}).get("path") or (current or {}).get("id") != (
+        before or {}
+    ).get("id")
+    payload["existing_file"] = current
+    if changed and current:
+        payload["replace_existing"] = False
+    return changed
 
 
 def _local_videos(local_dir: Path, arr_path: Any) -> list[dict[str, Any]]:
@@ -240,11 +266,15 @@ def problems(payload: dict[str, Any], *, replace_confirmed: bool) -> list[str]:
     return out
 
 
+def pending_files(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """The included files that aren't imported yet: a retry after a partial import sends only these (the
+    imported ones were moved out of the package dir)."""
+    return [f for f in payload["files"] if not f.get("excluded") and f.get("state") != "imported"]
+
+
 def command_files(payload: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
-    for f in payload["files"]:
-        if f.get("excluded"):
-            continue
+    for f in pending_files(payload):
         item: dict[str, Any] = {
             "path": f["path"],
             "quality": f["quality"],
@@ -264,13 +294,41 @@ def command_files(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-async def run_import(client: ArrClient, payload: dict[str, Any]) -> dict[str, Any]:
+async def run_import(
+    client: ArrClient,
+    payload: dict[str, Any],
+    on_submitted: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+) -> dict[str, Any]:
     """Post the ManualImport command, track it, then confirm each file. Returns the updated payload with a
-    per-file ``state`` (imported | failed) and the command summary."""
+    per-file ``state`` (imported | failed) and the command summary. ``on_submitted`` runs right after the
+    *arr accepted the command, so its id is stored before the (long) wait: a restart then confirms that
+    command instead of sending another one."""
+    payload.pop("error", None)
+    for f in pending_files(payload):
+        f["state"] = "pending"
+        f.pop("error", None)
     files = command_files(payload)
     cmd = await client.manual_import(files, "move")
     payload["command"] = {"id": cmd.get("id"), "status": cmd.get("status")}
-    done = await client.wait_command(int(cmd["id"]), timeout=COMMAND_TIMEOUT)
+    if on_submitted is not None:
+        res = on_submitted(payload)
+        if res is not None:
+            await res
+    await track(client, payload)
+    return payload
+
+
+async def track(client: ArrClient, payload: dict[str, Any]) -> dict[str, Any]:
+    """Wait for the stored command to end, then confirm each file through the *arr. A command the *arr no
+    longer knows (it restarted) counts as ended: history decides what was imported."""
+    cmd_id = int(payload["command"]["id"])
+    try:
+        done = await client.wait_command(cmd_id, timeout=COMMAND_TIMEOUT)
+    except ArrError as exc:
+        if exc.status != 404:
+            raise
+        message = f"{client.app} no longer knows command {cmd_id}"
+        done = {"id": cmd_id, "status": "orphaned", "message": message}
     payload["command"] = {
         "id": done.get("id"),
         "status": done.get("status"),
@@ -293,6 +351,7 @@ async def confirm(client: ArrClient, payload: dict[str, Any]) -> None:
             hit = imported.get(path)
             if hit:
                 f["state"] = "imported"
+                f.pop("error", None)
                 f["imported_path"] = hit["imported_path"]
                 f["file_id"] = hit["file_id"]
                 f["imported_languages"] = hit.get("languages")
