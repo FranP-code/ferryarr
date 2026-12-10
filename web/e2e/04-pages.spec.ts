@@ -45,13 +45,13 @@ test("each page: accessible, no horizontal overflow, screenshot", async ({ page 
   // On the e2e stack: one package waiting in Needs review (a file with no episode in its name, for Superman),
   // so the review page is shown with its editor rather than empty.
   let reviewId: number | null = null;
-  if (process.env.SONARR_PUBLIC && info.project.name === "desktop") {
+  if (process.env.SONARR_PUBLIC) {
     const lib = await (await api.get("api/v1/targets/sonarr/library?q=superman")).json();
     const series = lib.items[0];
     const r = await api.post("api/v1/packages", {
       data: {
         name: "Superman.Especial.Navidad.Latino",
-        links: [`${fakehost}/a/Superman.Especial.Navidad.Latino.mkv?cd=1`],
+        links: [`${fakehost}/a/Superman.Especial.Navidad.Latino.mkv?cd=1&t=${tag}`],
         target: { app: "sonarr", id: series.id },
       },
     });

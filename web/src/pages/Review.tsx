@@ -334,7 +334,7 @@ function ReviewFileRow({
                 </label>
                 <select
                   id={`${uid}-season`}
-                  className="field w-[5.5rem] shrink-0"
+                  className="field w-auto shrink-0"
                   value={season ?? ""}
                   disabled={busy}
                   onChange={(e) => setSeason(e.target.value === "" ? null : Number(e.target.value))}
