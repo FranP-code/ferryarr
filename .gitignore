@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+# Node / web
+node_modules/
+web/dist/
+.pnpm-store/
+playwright-report/
+test-results/
+# Local runtime
+.dev/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
