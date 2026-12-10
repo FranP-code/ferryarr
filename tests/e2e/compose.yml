@@ -1,0 +1,40 @@
+# CI e2e stack. ferryarr runs exactly like in an *arr compose stack (non-root, group_add, bind mounts),
+# next to a fake file host. M3 adds the real Radarr/Sonarr services here, sharing the `data` mount.
+name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}
+
+services:
+  ferryarr:
+    image: ${FERRYARR_IMAGE:-ferryarr:e2e}
+    container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-ferryarr
+    user: "1000:1000"
+    group_add: ["10000"]
+    environment:
+      - TZ=Etc/UTC
+      - UMASK=002
+      - FERRYARR_DOWNLOAD_DIR=/data/downloads/ferryarr
+      - FERRYARR_ALLOW_PRIVATE_URLS=true   # the fake host lives on the compose network
+      - FERRYARR_DISK_MARGIN_BYTES=0
+      - FERRYARR_RETRY_BASE_SECONDS=1
+      - FERRYARR_MAX_PER_HOST=3          # all three files mid-flight when the container is killed
+      - FERRYARR_LOG_LEVEL=info
+    ports: ["${E2E_BIND:-127.0.0.1}:${FERRYARR_E2E_PORT:-28484}:8484"]
+    volumes:
+      - ${E2E_STATE_DIR:-./.state}/config:/config
+      - ${E2E_STATE_DIR:-./.state}/data:/data
+    depends_on:
+      fakehost:
+        condition: service_healthy
+    restart: "no"
+
+  fakehost:
+    image: ${PYTHON_IMAGE:-python:3.13-slim-trixie}
+    container_name: ${COMPOSE_PROJECT_NAME:-ferryarr-e2e}-fakehost
+    command: ["python", "/srv/server.py", "--host", "0.0.0.0", "--port", "8080"]
+    volumes:
+      - ${E2E_FAKEHOST_DIR:-../fakehost}:/srv:ro
+    ports: ["${E2E_BIND:-127.0.0.1}:${FAKEHOST_E2E_PORT:-28080}:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
