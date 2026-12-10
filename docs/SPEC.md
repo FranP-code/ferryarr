@@ -11,18 +11,17 @@ torrents or usenet, so the *arr apps cannot grab it themselves.
 
 ## Overrides (win over everything below)
 
-1. **Not a Dokploy app.** It ships as a public Docker image, `ghcr.io/franp-code/ferryarr`, and runs inside
-   the existing YAMS *arr stack on the homelab (Proxmox CT 102, `/opt/yams`). There are no
-   dokploy-previews and no `pr<N>-…dokploy.pessano.dev` URLs. The per-PR gates are CI plus a **live
-   check** (below) that the coordinator runs on CT 102 against the PR image.
-2. **Bind mounts are required.** Unlike other internal apps, ferryarr must write into the media mount
-   (`/data` = host `HDD/media`) that Radarr/Sonarr see. The download dir sits on that same mount, so the
-   *arr import is an instant rename, not a copy.
-3. **Egress goes through the home line, never through the VPN** (gluetun). The container joins
-   `yams_network` normally. It does not use `network_mode: service:gluetun`.
-4. **Open-source ready.** The repo is private for now, but the founder may open-source it. Write it as
-   a general product: no homelab hostnames, IPs or keys in code, and everything homelab-specific is env
-   config. Docs are in English.
+1. **Ships as a public image.** `ghcr.io/franp-code/ferryarr`, meant to run as one more service in an
+   existing *arr compose stack (the reference deployment is a YAMS stack). There are no per-PR preview
+   environments. The per-PR gates are the CI jobs plus a **live check** that the maintainer runs on the
+   reference deployment against the PR image (`ferryarr selftest`, below).
+2. **Bind mounts are required.** ferryarr must write into the same media mount (`/data`) that
+   Radarr/Sonarr see. The download dir sits on that mount, so the *arr import is an instant rename,
+   not a copy.
+3. **Egress goes through the host's normal network.** It does not ride a VPN container's network
+   namespace (`network_mode: service:gluetun`). Many file hosts block VPN and datacenter IPs.
+4. **Public and open source (MIT).** No personal hostnames, IPs, keys or paths in code, tests or docs.
+   Everything deployment-specific is env config with a documented default. Docs are in English.
 5. **SQLite, not Postgres.** It's a single container, like the *arr apps themselves: SQLite in WAL mode
    at `/config/ferryarr.db`.
 
@@ -47,14 +46,14 @@ torrents or usenet, so the *arr apps cannot grab it themselves.
 ## Runtime contract (how it runs in the arr stack)
 
 ```yaml
-# /opt/yams/docker-compose.custom.yaml (the coordinator adds this at first deploy)
+# example service in an *arr compose stack (paths follow the TRaSH/YAMS single-/data layout)
 ferryarr:
   image: ghcr.io/franp-code/ferryarr:vX.Y.Z   # pinned, bumped by hand / by the deploy gate
   container_name: ferryarr
   user: "1000:1000"
-  group_add: ["10000"]          # hddshare: write access to the HDD trees
+  group_add: ["10000"]          # optional: a shared group that may write the media tree
   environment:
-    - TZ=America/Argentina/Buenos_Aires
+    - TZ=Etc/UTC
     - UMASK=002
     - FERRYARR_RADARR_URL=http://radarr:7878
     - FERRYARR_RADARR_API_KEY=${RADARR_API_KEY}
@@ -182,8 +181,8 @@ resources: packages (CRUD, start, pause, resume, retry, reorder, assign target, 
 linkgrabber (`POST /api/v1/linkgrabber/resolve` with free text, returns the resolved files), hosts,
 targets (search, lookup, add), settings, system, history.
 
-Auth: `FERRYARR_AUTH=none|basic|form` (default `none`, because the homelab puts it behind the
-reverse proxy's access list). Also an API key (generated on first start, shown in Settings), accepted
+Auth: `FERRYARR_AUTH=none|basic|form` (default `none`, for setups that put it behind a reverse
+proxy with its own access control). Also an API key (generated on first start, shown in Settings), accepted
 as `X-Api-Key`, for external tools. The `/add?links=<urlencoded>` page pre-fills the link grabber, so
 a bookmarklet or phone share can send links.
 
@@ -224,8 +223,8 @@ more than an hour. Nothing is sent when it isn't set.
   only), `:edge` and `:sha-<7>` on main, and `:X.Y.Z`, `:X.Y`, `:latest` on `vX.Y.Z` tags. Use
   `GITHUB_TOKEN` with `packages: write`. OCI labels carry the version and commit.
 - CI `secrets`: gitleaks on the full history.
-- **`ferryarr selftest --json`** (a CLI inside the image): used by the coordinator's live check on the
-  real homelab. It (a) reports tool versions, (b) downloads each entry of a sample list (default
+- **`ferryarr selftest --json`** (a CLI inside the image): used by the maintainer's live check on a real
+  deployment. It (a) reports tool versions, (b) downloads each entry of a sample list (default
   `/app/tests/live/sample-links.json`, baked into the image) into
   `<DOWNLOAD_DIR>/.selftest/<run-id>/`, checking name and size, (c) extracts the archive samples,
   (d) calls only **read-only GET** endpoints on each configured *arr (system/status, rootfolder,
@@ -252,5 +251,5 @@ more than an hour. Nothing is sent when it isn't set.
   bookmarklet, a DB backup on a schedule (`/config/backups`, keep 7), polished README and
   docs (install, compose example, env reference, host table, FAQ), and a `CHANGELOG.md`.
 
-Every milestone is one PR. Merging is done by the coordinator after the gates pass. Each merge is
-followed by a release tag (`v0.<M>.0`) and a deploy to the homelab.
+Every milestone is one PR. The maintainer merges after the gates pass. Each merge is followed by a
+release tag (`v0.<M>.0`).
