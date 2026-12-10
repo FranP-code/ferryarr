@@ -11,7 +11,7 @@
       // Apply the remembered theme before the first paint (no flash of the dark theme).
       try {
         if (localStorage.getItem("ferryarr.theme") === "light") document.documentElement.dataset.theme = "light";
-      } catch (e) {}
+      } catch {}
     </script>
   </head>
   <body>
