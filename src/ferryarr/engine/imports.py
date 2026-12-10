@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from ferryarr.arr import importer
 from ferryarr.arr.client import TERMINAL_COMMAND_STATES, ArrError, LanguageNotFound
 from ferryarr.arr.importer import ImportBlocked, Target
-from ferryarr.arr.service import TargetError, target_title
+from ferryarr.arr.service import TargetError, target_meta, target_title
 from ferryarr.db.models import Event, FileState, ImportState, Package, PackageStatus, PostState
 
 if TYPE_CHECKING:
@@ -94,11 +94,13 @@ class ImportManager:
     async def assign_target(self, package_id: int, app: str | None, item_id: int | None) -> None:
         """Set, change or clear a package's target. Allowed any time before the import runs."""
         title: str | None = None
+        meta: dict[str, Any] = {}
         if app:
             if item_id is None:
                 raise TargetError("target id is required")
             item = await self.engine.arr.item(app, item_id)
             title = target_title(item)
+            meta = target_meta(item)
         self._check_target_open(package_id)  # before cancelling: never interrupt a running import
         await self.cancel(package_id)
         with self.sessions.begin() as s:
@@ -115,7 +117,7 @@ class ImportManager:
             pkg.target_app = app or None
             pkg.target_id = item_id if app else None
             pkg.target_title = title
-            pkg.target_meta = {}
+            pkg.target_meta = meta
             pkg.import_detail = {}
             pkg.import_state = ImportState.pending if self.ready_for_import(pkg) else ImportState.none
             s.add(

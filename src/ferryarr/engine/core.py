@@ -137,7 +137,9 @@ class Engine:
         self.registry = registry
         self.bus = bus
         self.store = store
-        self.arr = arr or ArrService(settings, get_setting=store.get)
+        self.arr = arr or ArrService(
+            settings, get_setting=store.get, settings_provider=store.effective_settings
+        )
         self.imports = ImportManager(self)
         self.limiter = RateLimiter(store.get("speed_limit"))
         self._tasks: dict[int, asyncio.Task[None]] = {}
@@ -1002,6 +1004,7 @@ class Engine:
                 pkg.target_app = target["app"]
                 pkg.target_id = int(target["id"])
                 pkg.target_title = target.get("title")
+                pkg.target_meta = dict(target.get("meta") or {})
             s.add(pkg)
             s.flush()
             for i, url in enumerate(urls):
@@ -1406,7 +1409,13 @@ def package_summary(pkg: Package, engine: Engine | None = None) -> dict[str, Any
         "error": pkg.error,
         "options": pkg.options,
         "target": (
-            {"app": pkg.target_app, "id": pkg.target_id, "title": pkg.target_title}
+            {
+                "app": pkg.target_app,
+                "id": pkg.target_id,
+                "title": pkg.target_title,
+                "poster": (pkg.target_meta or {}).get("poster"),
+                "year": (pkg.target_meta or {}).get("year"),
+            }
             if pkg.target_app
             else None
         ),

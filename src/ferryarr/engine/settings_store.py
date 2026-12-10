@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from pydantic import TypeAdapter
+from pydantic import SecretStr, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ferryarr.config import SECRET_UI_SETTINGS, UI_SETTINGS, Settings
+from ferryarr.config import (
+    ARR_APPS,
+    ARR_KEY_SETTINGS,
+    ARR_URL_SETTINGS,
+    SECRET_UI_SETTINGS,
+    UI_SETTINGS,
+    Settings,
+)
 from ferryarr.db.models import Setting
 
 # Internal runtime state, also kept in the settings table.
@@ -26,22 +33,36 @@ class SettingsStore:
         self.reload()
 
     def reload(self) -> None:
-        values = {k: getattr(self.settings, k) for k in UI_SETTINGS}
+        # *arr API keys are kept as plain strings here (SecretStr isn't JSON-serializable); the API never
+        # returns them (see ``as_dict``).
+        values = {k: _unwrap(getattr(self.settings, k)) for k in UI_SETTINGS}
         with self.sessions() as s:
             for row in s.scalars(select(Setting).where(Setting.key.in_(UI_SETTINGS))):
                 if row.key not in self.locked:
                     values[row.key] = row.value
         self._values = values
         self._hosts: dict[str, Any] = dict(self.get_state(HOSTS_KEY, {}) or {})
+        self._effective = self.settings.model_copy(
+            update={
+                **{k: str(values[k] or "") for k in ARR_URL_SETTINGS},
+                **{k: SecretStr(values[k]) if values[k] else None for k in ARR_KEY_SETTINGS},
+            }
+        )
 
     def get(self, key: str) -> Any:
         return self._values[key]
+
+    def effective_settings(self) -> Settings:
+        """The env settings with the *arr URLs and API keys as currently effective (env > DB > default)."""
+        return self._effective
 
     def as_dict(self, *, redact: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k in UI_SETTINGS:
             v = self._values[k]
-            if redact and k in SECRET_UI_SETTINGS:
+            if k in ARR_KEY_SETTINGS:
+                v = {"set": bool(v)}  # write-only, even with redact=False
+            elif redact and k in SECRET_UI_SETTINGS:
                 v = {"count": len(v)}
             out[k] = {"value": v, "locked": k in self.locked}
         return out
@@ -56,10 +77,22 @@ class SettingsStore:
         fields = Settings.model_fields
         clean: dict[str, Any] = {}
         for k, v in patch.items():
+            if k in ARR_KEY_SETTINGS or k in ARR_URL_SETTINGS:
+                if v is not None and not isinstance(v, str):
+                    raise ValueError(f"{k} must be a string or null")
+                v = (v or "").strip()
+                clean[k] = (v or None) if k in ARR_KEY_SETTINGS else v
+                continue
             f = fields[k]
             # Annotated[type, FieldInfo] keeps the field's constraints (ge/le/gt).
             adapter: TypeAdapter[Any] = TypeAdapter(Annotated[f.annotation, f])  # pyright: ignore[reportArgumentType,reportInvalidTypeForm]
             clean[k] = adapter.validate_python(v)
+            if k in ("default_root_folders", "default_quality_profiles"):
+                bad = set(clean[k]) - set(ARR_APPS)
+                if bad:
+                    raise ValueError(
+                        f"{k}: unknown apps {', '.join(sorted(bad))} (expected {', '.join(ARR_APPS)})"
+                    )
         return clean
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -155,3 +188,7 @@ class SettingsStore:
                 s.add(Setting(key=key, value=value))
             else:
                 row.value = value
+
+
+def _unwrap(v: Any) -> Any:
+    return (v.get_secret_value() or None) if isinstance(v, SecretStr) else v

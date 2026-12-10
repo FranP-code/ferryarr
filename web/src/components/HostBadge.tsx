@@ -1,13 +1,13 @@
 /** A tiny host mark: a colored rounded square with a short monogram. No external assets. */
 const HOSTS: Record<string, { mark: string; color: string }> = {
-  mediafire: { mark: "MF", color: "#1f7ae0" },
-  gdrive: { mark: "GD", color: "#1e8e3e" },
+  mediafire: { mark: "MF", color: "#1b6dc9" },
+  gdrive: { mark: "GD", color: "#1a7f37" },
   mega: { mark: "M", color: "#d9272e" },
-  pixeldrain: { mark: "PD", color: "#2a9d8f" },
+  pixeldrain: { mark: "PD", color: "#217e72" },
   dropbox: { mark: "DB", color: "#0061fe" },
   onedrive: { mark: "OD", color: "#0364b8" },
-  gofile: { mark: "GF", color: "#7b61ff" },
-  "1fichier": { mark: "1F", color: "#e07b1f" },
+  gofile: { mark: "GF", color: "#6e57e5" },
+  "1fichier": { mark: "1F", color: "#ab5d15" },
   ytdlp: { mark: "YT", color: "#c4302b" },
   http: { mark: "↓", color: "#5b6b7f" },
 };

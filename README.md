@@ -11,10 +11,30 @@ on file hosts, so the *arr apps can't grab them on their own.
 ## Status
 
 Pre-1.0, built in milestones (see `docs/SPEC.md`). **M1 (foundation)** gave the download engine: a queue
-with concurrency limits, resume after restarts, retries, live progress in the web UI and a `selftest`
-command. **M2 (hosts + archives)** adds the file-host plugins below, folder expansion and an online check
-in the link grabber, per-host settings, quota waits, and archive extraction with passwords. *arr import
-comes in M3, the full UI in M4, and Lidarr and ops features in M5.
+with concurrency limits, resume after restarts, retries, live progress and a `selftest` command. **M2
+(hosts + archives)** added the file-host plugins below, folder expansion and an online check in the link
+grabber, per-host settings, quota waits, and archive extraction with passwords. **M3** imports into Radarr
+and Sonarr. **M4** is the full web UI (below). Lidarr and ops features come in M5.
+
+## Screenshots
+
+Dark by default, with a light theme; it works down to phone width. These are taken by the end-to-end
+test run against real Radarr and Sonarr (`web/e2e/04-pages.spec.ts`).
+
+| | Desktop (1280 px) | Phone (390 px) |
+|---|---|---|
+| **Queue**: packages with their target, live per-file progress, pause/resume, retry, priority, drag to reorder | [![Queue](docs/screenshots/queue-1280.png)](docs/screenshots/queue-1280.png) | [![Queue](docs/screenshots/queue-390.png)](docs/screenshots/queue-390.png) |
+| **Add**: paste anything, check the links, untick files, pick the movie or series, options, start | [![Add](docs/screenshots/add-1280.png)](docs/screenshots/add-1280.png) | [![Add](docs/screenshots/add-390.png)](docs/screenshots/add-390.png) |
+| **Needs review**: fix the episode, language and quality per file, then import | [![Needs review](docs/screenshots/review-1280.png)](docs/screenshots/review-1280.png) | [![Needs review](docs/screenshots/review-390.png)](docs/screenshots/review-390.png) |
+| **History**: what was imported where, with a filter and a search | [![History](docs/screenshots/history-1280.png)](docs/screenshots/history-1280.png) | [![History](docs/screenshots/history-390.png)](docs/screenshots/history-390.png) |
+| **Hosts**: capabilities, health, downloads at once, optional accounts | [![Hosts](docs/screenshots/hosts-1280.png)](docs/screenshots/hosts-1280.png) | [![Hosts](docs/screenshots/hosts-390.png)](docs/screenshots/hosts-390.png) |
+| **Settings**: *arr connections with a Test button, defaults, downloads, passwords | [![Settings](docs/screenshots/settings-1280.png)](docs/screenshots/settings-1280.png) | [![Settings](docs/screenshots/settings-390.png)](docs/screenshots/settings-390.png) |
+| **System**: versions, tools, disk, database, recent logs | [![System](docs/screenshots/system-1280.png)](docs/screenshots/system-1280.png) | [![System](docs/screenshots/system-390.png)](docs/screenshots/system-390.png) |
+| **Light theme** | [![Queue, light](docs/screenshots/queue-light-1280.png)](docs/screenshots/queue-light-1280.png) | [![Queue, light](docs/screenshots/queue-light-390.png)](docs/screenshots/queue-light-390.png) |
+
+The *arr connections can be set in **Settings** instead of env vars (env wins and locks the field).
+`/add?links=<urlencoded>` opens Add with the links filled in and checked; Ctrl/⌘ Enter checks them, then
+starts the package.
 
 ## Supported hosts
 

@@ -66,9 +66,11 @@ COMPOSE="${DC[*]}" E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT" \
   uv run --frozen python -m tests.e2e.arr_driver
 
 if [[ "${SKIP_PLAYWRIGHT:-0}" != "1" ]]; then
-  echo "==> Playwright smoke"
+  echo "==> Playwright UI suite"
+  # The UI flows import into the real apps too; the specs check the result through the apps' API.
   (cd web && FERRYARR_E2E_URL="http://$E2E_HOST:$FERRYARR_E2E_PORT/" FAKEHOST_URL="http://fakehost:8080" \
-    EXPECT_COMMIT="${EXPECT_COMMIT:-}" pnpm exec playwright test)
+    RADARR_PUBLIC="http://$E2E_HOST:$RADARR_E2E_PORT" SONARR_PUBLIC="http://$E2E_HOST:$SONARR_E2E_PORT" \
+    SCREENSHOTS_DIR="${SCREENSHOTS_DIR:-}" EXPECT_COMMIT="${EXPECT_COMMIT:-}" pnpm exec playwright test)
 fi
 
 echo "==> selftest inside the container"

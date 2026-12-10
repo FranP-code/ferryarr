@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     default_language: str = "Spanish (Latino)"
     default_root_folder: str = ""
     default_quality_profile: str = ""
+    # Per-app defaults ({"radarr": "/data/movies", ...}); they win over the global default above.
+    default_root_folders: dict[str, str] = Field(default_factory=dict)
+    default_quality_profiles: dict[str, str] = Field(default_factory=dict)
     archive_passwords: list[str] = Field(default_factory=list)
     delete_archives: bool = True
     auto_import: bool = True
@@ -110,6 +113,12 @@ class Settings(BaseSettings):
 
 # Settings stored in the DB and editable from the UI. Env values win and lock the field.
 UI_SETTINGS: tuple[str, ...] = (
+    "radarr_url",
+    "radarr_api_key",
+    "sonarr_url",
+    "sonarr_api_key",
+    "lidarr_url",
+    "lidarr_api_key",
     "max_concurrent",
     "max_per_host",
     "per_host_limits",
@@ -119,6 +128,8 @@ UI_SETTINGS: tuple[str, ...] = (
     "default_language",
     "default_root_folder",
     "default_quality_profile",
+    "default_root_folders",
+    "default_quality_profiles",
     "archive_passwords",
     "delete_archives",
     "auto_import",
@@ -126,6 +137,10 @@ UI_SETTINGS: tuple[str, ...] = (
 )
 # Values never shown in full by the settings API.
 SECRET_UI_SETTINGS: frozenset[str] = frozenset({"archive_passwords"})
+# *arr connection settings, editable in the UI. The API keys are write-only: the API only says whether one
+# is set. The DB stores the raw string.
+ARR_URL_SETTINGS: frozenset[str] = frozenset(f"{a}_url" for a in ARR_APPS)
+ARR_KEY_SETTINGS: frozenset[str] = frozenset(f"{a}_api_key" for a in ARR_APPS)
 
 
 @lru_cache

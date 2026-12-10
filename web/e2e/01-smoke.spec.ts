@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { navTo } from "./helpers";
 
 const fakehost = process.env.FAKEHOST_URL ?? "http://fakehost:8080";
 
@@ -11,9 +12,9 @@ test("add links, watch them download live, then see the system page", async ({ p
   ];
 
   await page.goto("./");
-  await expect(page.getByTestId("live-status")).toHaveText("Live");
+  await expect(page.getByTestId("shell")).toHaveAttribute("data-live", "true");
 
-  await page.getByRole("link", { name: "Add" }).click();
+  await navTo(page, "Add");
   await expect(page).toHaveURL(/\/add$/);
   await page
     .getByLabel("Links")
@@ -44,15 +45,15 @@ test("add links, watch them download live, then see the system page", async ({ p
   // No archives in this package: extraction is skipped and no post-state line is shown.
   await expect(pkg.getByTestId("post-state")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "System" }).click();
+  await navTo(page, "System");
   await expect(page.getByTestId("system-commit")).not.toBeEmpty();
   if (process.env.EXPECT_COMMIT) {
     await expect(page.getByTestId("system-commit")).toHaveText(process.env.EXPECT_COMMIT);
   }
 
   // Clean up so repeated runs and the other viewport start from a tidy queue.
-  await page.getByRole("link", { name: "Queue" }).click();
-  await pkg.getByRole("button", { name: "Remove" }).click();
+  await navTo(page, "Queue");
+  await pkg.getByRole("button", { name: "Remove", exact: true }).click();
   await pkg.getByRole("button", { name: "Remove and delete files" }).click();
   await expect(pkg).toHaveCount(0);
 });

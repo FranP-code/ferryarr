@@ -90,13 +90,23 @@ export function reducer(state: QueueStore, action: Action): QueueStore {
 
 const initial: QueueStore = { packages: [], queue: null, connected: false, loaded: false };
 
-/** Packages + queue state, loaded once and then kept live over SSE. */
-export function useQueue(): QueueStore & { reload: () => Promise<void> } {
+/** Reconnect delay after `attempt` consecutive failures: 1 s, 2 s, 4 s … capped at 30 s. */
+export function backoffDelay(attempt: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt));
+}
+
+/** Packages + queue state, loaded once and then kept live over SSE (reconnecting with backoff). */
+export function useQueue(): QueueStore & { reload: () => Promise<void>; everConnected: boolean } {
   const [state, dispatch] = useReducer(reducer, initial);
+  const [everConnected, setEverConnected] = useState(false);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     let cancelled = false;
+    let es: EventSource | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+
     const reload = async () => {
       try {
         const data = await api.packages();
@@ -108,29 +118,63 @@ export function useQueue(): QueueStore & { reload: () => Promise<void> } {
     reloadRef.current = reload;
     reload();
 
-    const es = new EventSource(apiUrl("api/v1/events"));
-    const on = <T>(name: string, fn: (data: T) => void) =>
-      es.addEventListener(name, (ev) => fn(JSON.parse((ev as MessageEvent).data) as T));
-    es.onopen = () => {
-      dispatch({ type: "connected", value: true });
-      reload(); // catch up on anything missed while disconnected
+    const connect = () => {
+      if (cancelled) return;
+      const source = new EventSource(apiUrl("api/v1/events"));
+      es = source;
+      const on = <T>(name: string, fn: (data: T) => void) =>
+        source.addEventListener(name, (ev) => fn(JSON.parse((ev as MessageEvent).data) as T));
+      source.onopen = () => {
+        attempt = 0;
+        dispatch({ type: "connected", value: true });
+        setEverConnected(true);
+        reload(); // catch up on anything missed while disconnected
+      };
+      source.onerror = () => {
+        dispatch({ type: "connected", value: false });
+        source.close();
+        if (es === source) es = null;
+        clearTimeout(timer);
+        timer = setTimeout(connect, backoffDelay(attempt++));
+      };
+      on<{ queue: QueueState }>("hello", (d) => dispatch({ type: "queue", queue: d.queue }));
+      on<PackageView>("package", (pkg) => dispatch({ type: "package", pkg }));
+      on<{ id: number }>("package_removed", (d) => dispatch({ type: "removed", id: d.id }));
+      on<FileView>("file", (file) => dispatch({ type: "file", file }));
+      on<ProgressEvent>("progress", (p) => dispatch({ type: "progress", p }));
+      on<ExtractEvent>("extract", (e) => dispatch({ type: "extract", e }));
+      on<QueueState>("queue", (queue) => dispatch({ type: "queue", queue }));
+      on<{ ids: number[] }>("order", (d) => dispatch({ type: "order", ids: d.ids }));
     };
-    es.onerror = () => dispatch({ type: "connected", value: false });
-    on<{ queue: QueueState }>("hello", (d) => dispatch({ type: "queue", queue: d.queue }));
-    on<PackageView>("package", (pkg) => dispatch({ type: "package", pkg }));
-    on<{ id: number }>("package_removed", (d) => dispatch({ type: "removed", id: d.id }));
-    on<FileView>("file", (file) => dispatch({ type: "file", file }));
-    on<ProgressEvent>("progress", (p) => dispatch({ type: "progress", p }));
-    on<ExtractEvent>("extract", (e) => dispatch({ type: "extract", e }));
-    on<QueueState>("queue", (queue) => dispatch({ type: "queue", queue }));
-    on<{ ids: number[] }>("order", (d) => dispatch({ type: "order", ids: d.ids }));
+    connect();
     return () => {
       cancelled = true;
-      es.close();
+      clearTimeout(timer);
+      es?.close();
     };
   }, []);
 
-  return { ...state, reload: () => reloadRef.current() };
+  return { ...state, everConnected, reload: () => reloadRef.current() };
+}
+
+/** The live download speed: the sum over files downloading right now. */
+export function liveSpeed(packages: PackageView[]): number {
+  let n = 0;
+  for (const p of packages)
+    for (const f of p.files) if (f.state === "downloading" && f.selected) n += f.speed;
+  return n;
+}
+
+/** The last `size` one-second samples of `value`, oldest first (for the tide gauge). */
+export function useSamples(value: number, size = 48): number[] {
+  const latest = useRef(value);
+  latest.current = value;
+  const [samples, setSamples] = useState<number[]>(() => Array(size).fill(0));
+  useEffect(() => {
+    const t = setInterval(() => setSamples((s) => [...s.slice(1 - size), latest.current]), 1000);
+    return () => clearInterval(t);
+  }, [size]);
+  return samples;
 }
 
 /** Seconds left until an ISO timestamp, ticking every second. */

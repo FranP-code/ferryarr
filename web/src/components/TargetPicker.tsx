@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../lib/api";
-import type { ArrApp, TargetItem } from "../lib/types";
+import { bytes } from "../lib/format";
+import type { ArrApp, TargetItem, TargetOptions } from "../lib/types";
+import { Poster } from "./Poster";
 import { useToast } from "./Toasts";
-import { Button } from "./ui";
+import { Button, Skeleton } from "./ui";
 
 export interface PickedTarget {
   app: ArrApp;
@@ -17,24 +19,47 @@ export function targetLabel(item: Pick<TargetItem, "title" | "year">): string {
   return item.year && !item.title.includes(`(${item.year})`) ? `${item.title} (${item.year})` : item.title;
 }
 
+/** One line about what the *arr already has for this item. */
+export function libraryNote(item: TargetItem): string {
+  if (!item.in_library) return "Not in the library yet";
+  if (item.app === "radarr") {
+    if (!item.has_file) return "In the library, no file";
+    const f = item.file;
+    const parts = [
+      f?.quality,
+      f?.languages?.length ? f.languages.join(", ") : null,
+      f?.size ? bytes(f.size) : null,
+    ];
+    return `Has a file: ${parts.filter(Boolean).join(", ") || "unknown quality"}`;
+  }
+  return `${item.episode_files ?? 0} of ${item.episodes ?? "?"} episodes on disk`;
+}
+
 /** Search the *arr library, or look up something new and add it (monitored, never searched). */
 export function TargetPicker({
   value,
   onChange,
+  initialApp = "radarr",
 }: {
   value: PickedTarget | null;
   onChange: (t: PickedTarget | null) => void;
+  initialApp?: ArrApp;
 }) {
   const toast = useToast();
-  const [app, setApp] = useState<ArrApp>("radarr");
+  const uid = useId();
+  const [app, setApp] = useState<ArrApp>(initialApp);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TargetItem[] | null>(null);
   const [mode, setMode] = useState<"library" | "lookup">("library");
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState<TargetItem | null>(null);
+  const [confirming, setConfirming] = useState<TargetItem | null>(null);
 
   const search = async (m: "library" | "lookup") => {
     setBusy(true);
     setMode(m);
+    setAdding(null);
+    setConfirming(null);
     try {
       const r = m === "library" ? await api.library(app, query) : await api.lookup(app, query);
       setResults(r.items);
@@ -45,52 +70,67 @@ export function TargetPicker({
     }
   };
 
-  const choose = async (item: TargetItem) => {
-    if (item.has_file && !window.confirm(`${targetLabel(item)} already has a file. Use it as the target?`)) {
+  const use = (item: TargetItem) => {
+    if (item.id === null) return;
+    onChange({ app, id: item.id, title: targetLabel(item), item });
+    setResults(null);
+    setAdding(null);
+    setConfirming(null);
+  };
+
+  const choose = (item: TargetItem) => {
+    if (!item.in_library || item.id === null) {
+      setAdding(item);
       return;
     }
-    let picked = item;
-    if (!item.in_library || item.id === null) {
-      setBusy(true);
-      try {
-        const body =
-          app === "radarr" ? { tmdb_id: item.tmdb_id ?? undefined } : { tvdb_id: item.tvdb_id ?? undefined };
-        const r = await api.addTarget(app, body);
-        picked = r.item;
-        toast(
-          r.added
-            ? `Added ${targetLabel(item)} (no search)`
-            : `${targetLabel(item)} is already in the library`,
-        );
-      } catch (e) {
-        toast((e as Error).message, "error");
-        return;
-      } finally {
-        setBusy(false);
-      }
+    if (item.has_file) {
+      setConfirming(item);
+      return;
     }
-    if (picked.id === null) return;
-    onChange({ app, id: picked.id, title: targetLabel(picked), item: picked });
-    setResults(null);
+    use(item);
+  };
+
+  const add = async (item: TargetItem, root: string, profile: string) => {
+    setBusy(true);
+    try {
+      const body =
+        app === "radarr" ? { tmdb_id: item.tmdb_id ?? undefined } : { tvdb_id: item.tvdb_id ?? undefined };
+      const r = await api.addTarget(app, {
+        ...body,
+        ...(root ? { root_folder: root } : {}),
+        ...(profile ? { quality_profile: profile } : {}),
+      });
+      toast(
+        r.added
+          ? `Added ${targetLabel(item)} without a search`
+          : `${targetLabel(item)} is already in the library`,
+      );
+      use({ ...r.item, poster: r.item.poster ?? item.poster });
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (value) {
     return (
       <div
-        className="flex flex-wrap items-center gap-2 rounded-md border border-rope bg-hull px-3 py-2 text-sm"
+        className="flex flex-wrap items-center gap-3 rounded-md border border-rope bg-hull px-3 py-2.5 text-sm"
         data-testid="target-picked"
       >
-        <span className="text-mist">{value.app === "radarr" ? "Movie" : "Series"}:</span>
-        <span className="font-semibold text-foam">{value.title}</span>
-        {value.item.has_file && (
-          <span className="text-haze text-xs" data-testid="target-has-file">
-            has a file{value.item.file?.quality ? ` (${value.item.file.quality})` : ""}: importing will ask
-            before replacing it
-          </span>
-        )}
-        <Button className="ml-auto" onClick={() => onChange(null)}>
-          Change
-        </Button>
+        <Poster src={value.item.poster} title={value.title} app={value.app} className="h-14 w-10" />
+        <div className="min-w-0 flex-1">
+          <div className="text-mist text-xs">{value.app === "radarr" ? "Movie" : "Series"}</div>
+          <div className="font-semibold text-foam">{value.title}</div>
+          {value.item.has_file && (
+            <div className="text-haze text-xs" data-testid="target-has-file">
+              Has a file{value.item.file?.quality ? ` (${value.item.file.quality})` : ""}: the import asks
+              before replacing it
+            </div>
+          )}
+        </div>
+        <Button onClick={() => onChange(null)}>Change</Button>
       </div>
     );
   }
@@ -98,17 +138,18 @@ export function TargetPicker({
   return (
     <div className="flex flex-col gap-2" data-testid="target-picker">
       <div className="flex flex-wrap gap-2">
-        <label className="sr-only" htmlFor="target-app">
+        <label className="sr-only" htmlFor={`${uid}-app`}>
           Target app
         </label>
         <select
-          id="target-app"
+          id={`${uid}-app`}
           value={app}
           onChange={(e) => {
             setApp(e.target.value as ArrApp);
             setResults(null);
+            setAdding(null);
           }}
-          className="rounded-md border border-rope bg-hull px-2 py-2 text-foam text-sm"
+          className="field"
         >
           {(Object.keys(APP_LABEL) as ArrApp[]).map((a) => (
             <option key={a} value={a}>
@@ -116,63 +157,195 @@ export function TargetPicker({
             </option>
           ))}
         </select>
-        <label className="sr-only" htmlFor="target-query">
+        <label className="sr-only" htmlFor={`${uid}-q`}>
           Search title
         </label>
         <input
-          id="target-query"
+          id={`${uid}-q`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !(e.metaKey || e.ctrlKey)) {
               e.preventDefault();
               search("library");
             }
           }}
           placeholder="Title, or tmdb:10378 / tvdb:102621"
-          className="min-w-0 flex-1 rounded-md border border-rope bg-hull px-3 py-2 text-foam text-sm placeholder:text-mist/60 focus:border-buoy focus:outline-none"
+          className="field min-w-0 flex-1 basis-48"
         />
-        <Button onClick={() => search("library")} disabled={busy}>
+        <Button onClick={() => search("library")} disabled={busy} icon="search">
           Search library
         </Button>
         <Button onClick={() => search("lookup")} disabled={busy || !query.trim()}>
           Look up new
         </Button>
       </div>
+      {busy && !results && (
+        <div className="flex flex-col gap-2 rounded-md border border-rope bg-hull p-3" aria-hidden="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      )}
       {results && (
         <ul
-          className="divide-y divide-rope rounded-md border border-rope bg-hull"
+          className="max-h-[26rem] overflow-y-auto rounded-md border border-rope bg-hull"
           data-testid="target-results"
         >
           {results.length === 0 && (
-            <li className="px-3 py-2 text-mist text-sm">
+            <li className="px-3 py-3 text-mist text-sm">
               {mode === "library" ? "Nothing in the library matches. Try “Look up new”." : "No results."}
             </li>
           )}
-          {results.map((item) => (
-            <li
-              key={`${item.id ?? "new"}-${item.tmdb_id ?? item.tvdb_id ?? item.title}`}
-              className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-            >
-              <span className="min-w-0 flex-1 truncate text-foam">{targetLabel(item)}</span>
-              {item.in_library ? (
-                <span className="text-mist text-xs">
-                  {item.app === "radarr"
-                    ? item.has_file
-                      ? `has a file${item.file?.quality ? `: ${item.file.quality}` : ""}${item.file?.languages?.length ? `, ${item.file.languages.join(", ")}` : ""}`
-                      : "in library, no file"
-                    : `${item.episode_files ?? 0}/${item.episodes ?? "?"} episodes`}
-                </span>
-              ) : (
-                <span className="text-mist text-xs">not in library</span>
-              )}
-              <Button variant="primary" onClick={() => choose(item)} disabled={busy}>
-                {item.in_library ? "Use" : "Add and use"}
-              </Button>
-            </li>
-          ))}
+          {results.map((item) => {
+            const key = `${item.id ?? "new"}-${item.tmdb_id ?? item.tvdb_id ?? item.title}`;
+            const isAdding = adding === item;
+            const isConfirming = confirming === item;
+            return (
+              <li
+                key={key}
+                className="border-rope border-b px-3 py-2.5 text-sm last:border-b-0"
+                data-testid="target-result"
+              >
+                <div className="flex items-center gap-3">
+                  <Poster src={item.poster} title={item.title} app={item.app} className="h-14 w-10" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-foam">{targetLabel(item)}</div>
+                    <div className={`text-xs ${item.has_file ? "text-haze" : "text-mist"}`}>
+                      {libraryNote(item)}
+                    </div>
+                  </div>
+                  {!isAdding && !isConfirming && (
+                    <Button
+                      variant={item.in_library ? "primary" : "quiet"}
+                      onClick={() => choose(item)}
+                      disabled={busy}
+                    >
+                      {item.in_library ? "Use" : "Add…"}
+                    </Button>
+                  )}
+                </div>
+                {isConfirming && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-water/60 px-3 py-2">
+                    <span className="mr-auto text-haze text-xs">
+                      {targetLabel(item)} already has a file. Importing will ask before replacing it.
+                    </span>
+                    <Button variant="primary" onClick={() => use(item)}>
+                      Use anyway
+                    </Button>
+                    <Button variant="ghost" onClick={() => setConfirming(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+                {isAdding && (
+                  <AddForm
+                    app={app}
+                    busy={busy}
+                    onCancel={() => setAdding(null)}
+                    onAdd={(root, profile) => add(item, root, profile)}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
+  );
+}
+
+/** Root folder + quality profile for a new item, defaults preselected. */
+function AddForm({
+  app,
+  busy,
+  onAdd,
+  onCancel,
+}: {
+  app: ArrApp;
+  busy: boolean;
+  onAdd: (root: string, profile: string) => void;
+  onCancel: () => void;
+}) {
+  const uid = useId();
+  const [opts, setOpts] = useState<TargetOptions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [root, setRoot] = useState("");
+  const [profile, setProfile] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api
+      .targetOptions(app)
+      .then((o) => {
+        if (!live) return;
+        setOpts(o);
+        setRoot(o.defaults.root_folder ?? o.root_folders[0]?.path ?? "");
+        const want = o.defaults.quality_profile;
+        const p =
+          o.quality_profiles.find((x) => String(x.id) === want || x.name === want) ?? o.quality_profiles[0];
+        setProfile(p ? String(p.id) : "");
+      })
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [app]);
+
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2 rounded-md bg-water/60 px-3 py-2.5"
+      data-testid="target-add-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onAdd(root, profile);
+      }}
+    >
+      {error && <p className="w-full text-flare text-xs">{error}</p>}
+      <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
+        <label htmlFor={`${uid}-root`} className="text-mist text-xs">
+          Root folder
+        </label>
+        <select
+          id={`${uid}-root`}
+          className="field"
+          value={root}
+          onChange={(e) => setRoot(e.target.value)}
+          disabled={!opts}
+        >
+          {opts?.root_folders.map((r) => (
+            <option key={r.id} value={r.path}>
+              {r.path}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex min-w-0 flex-1 basis-32 flex-col gap-1">
+        <label htmlFor={`${uid}-profile`} className="text-mist text-xs">
+          Quality profile
+        </label>
+        <select
+          id={`${uid}-profile`}
+          className="field"
+          value={profile}
+          onChange={(e) => setProfile(e.target.value)}
+          disabled={!opts}
+        >
+          {opts?.quality_profiles.map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Button type="submit" variant="primary" disabled={busy || !opts}>
+        Add and use
+      </Button>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <p className="w-full text-mist text-xs">
+        Added monitored, without a search: the {app === "radarr" ? "movie" : "series"} only gets these files.
+      </p>
+    </form>
   );
 }

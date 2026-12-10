@@ -1,12 +1,18 @@
 import type {
   ArrApp,
+  HistoryFilter,
+  HistoryItem,
   HostView,
+  LogLine,
   PackageView,
   QueueState,
   ResolveResponse,
   ReviewPayload,
+  ServerInfo,
+  SettingsView,
   SystemInfo,
   TargetItem,
+  TargetOptions,
 } from "./types";
 
 export interface ReviewFilePatch {
@@ -59,7 +65,12 @@ export const api = {
     links: string[];
     excluded?: Record<string, string[]>;
     start?: boolean;
-    options?: { passwords?: string[]; delete_archives?: boolean; language?: string };
+    options?: {
+      passwords?: string[];
+      delete_archives?: boolean;
+      language?: string;
+      auto_import?: boolean;
+    };
     target?: { app: ArrApp; id: number };
   }) => request<PackageView>("POST", "api/v1/packages", body),
   library: (app: ArrApp, q = "", refresh = false) =>
@@ -69,8 +80,11 @@ export const api = {
     ),
   lookup: (app: ArrApp, term: string) =>
     request<{ items: TargetItem[] }>("GET", `api/v1/targets/${app}/lookup?term=${encodeURIComponent(term)}`),
-  addTarget: (app: ArrApp, body: { tmdb_id?: number; tvdb_id?: number }) =>
-    request<{ added: boolean; item: TargetItem }>("POST", `api/v1/targets/${app}`, body),
+  targetOptions: (app: ArrApp) => request<TargetOptions>("GET", `api/v1/targets/${app}/options`),
+  addTarget: (
+    app: ArrApp,
+    body: { tmdb_id?: number; tvdb_id?: number; root_folder?: string; quality_profile?: string | number },
+  ) => request<{ added: boolean; item: TargetItem }>("POST", `api/v1/targets/${app}`, body),
   setTarget: (id: number, target: { app: ArrApp; id: number } | null) =>
     request<PackageView>("PUT", `api/v1/packages/${id}/target`, target ?? { app: null }),
   reviewList: () => request<{ items: PackageView[] }>("GET", "api/v1/review"),
@@ -91,6 +105,30 @@ export const api = {
       passwords?.length ? { passwords } : undefined,
     ),
   hosts: () => request<{ items: HostView[] }>("GET", "api/v1/hosts"),
+  patchHost: (
+    name: string,
+    body: {
+      enabled?: boolean;
+      concurrency?: number | null;
+      credentials?: Record<string, string | null> | null;
+    },
+  ) => request<HostView>("PATCH", `api/v1/hosts/${encodeURIComponent(name)}`, body),
+  settings: () => request<SettingsView>("GET", "api/v1/settings"),
+  patchSettings: (patch: Record<string, unknown>) => request<SettingsView>("PATCH", "api/v1/settings", patch),
+  passwords: () => request<{ items: string[] }>("GET", "api/v1/settings/archive_passwords"),
+  server: () => request<ServerInfo>("GET", "api/v1/settings/server"),
+  testArr: (app: string, body: { url?: string; api_key?: string }) =>
+    request<{ ok: boolean; version: string | null; error: string | null }>(
+      "POST",
+      `api/v1/arr/${app}/test`,
+      body,
+    ),
+  logs: (limit = 200) => request<{ items: LogLine[] }>("GET", `api/v1/system/logs?limit=${limit}`),
+  history: (filter: HistoryFilter, q: string) =>
+    request<{ items: HistoryItem[]; counts: Record<HistoryFilter, number> }>(
+      "GET",
+      `api/v1/history/packages?filter=${filter}&q=${encodeURIComponent(q)}`,
+    ),
   packageAction: (id: number, action: "start" | "pause" | "resume" | "retry") =>
     request<PackageView>("POST", `api/v1/packages/${id}/${action}`),
   deletePackage: (id: number, deleteFiles: boolean) =>

@@ -22,10 +22,14 @@ def _serve(_args: argparse.Namespace) -> int:
 
     settings = get_settings()
     apply_umask(settings.umask)
+    # The level is set on the handler too: the in-memory log buffer (logbuffer.py) lowers the ferryarr
+    # logger to INFO, and stdout must still only show the configured level.
+    stdout = logging.StreamHandler(sys.stdout)
+    stdout.setLevel(settings.log_level.upper())
     logging.basicConfig(
         level=settings.log_level.upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        stream=sys.stdout,
+        handlers=[stdout],
     )
     app = create_app(settings)
     uvicorn.run(

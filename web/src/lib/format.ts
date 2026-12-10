@@ -31,3 +31,27 @@ export function percent(done: number, size: number | null): number {
   if (!size || size <= 0) return 0;
   return Math.min(100, Math.max(0, (done / size) * 100));
 }
+
+/** A short local date and time, e.g. "12 Dec, 14:05" (with the year when it isn't this year). */
+export function when(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const date = d.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return `${date}, ${time}`;
+}
+
+/** Parse "2.5 MB/s"-style input as bytes per second (decimal units, like `bytes`). 0 or "" = off. */
+export function parseRate(text: string): number | null {
+  const m = text.trim().match(/^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?(?:\/s)?$/i);
+  if (!text.trim()) return 0;
+  if (!m) return null;
+  const mult: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9 };
+  return Math.round(Number(m[1]) * (mult[(m[2] ?? "mb").toLowerCase()] ?? 1e6));
+}

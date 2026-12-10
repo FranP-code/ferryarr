@@ -76,6 +76,7 @@ function mockFetch(routes: Record<string, (body: unknown) => unknown>) {
       calls.push({ method, url, body });
       const key = Object.keys(routes).find((k) => `${method} ${url}`.includes(k));
       const json = key ? routes[key]?.(body) : {};
+      if (json instanceof Response) return json;
       return new Response(JSON.stringify(json), { status: 200 });
     }),
   );
@@ -167,6 +168,32 @@ describe("Needs review page", () => {
     await user.click(within(box).getByRole("checkbox"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ replace_existing: true });
+    expect(within(box).getByRole("checkbox")).toBeChecked();
+  });
+
+  it("unticks the replace confirmation again when saving it fails", async () => {
+    const movie = review({
+      target: { app: "radarr", id: 1, title: "Big Buck Bunny (2008)" },
+      series_episodes: null,
+      existing_file: { relative_path: "Big.Buck.Bunny.2008.mkv", quality: null, languages: [] },
+      needs_replace_confirmation: true,
+      problems: ["the movie already has a file: confirm the replacement"],
+    });
+    mockFetch({
+      "GET http://localhost:3000/api/v1/packages/3/review": () => movie,
+      "PATCH http://localhost:3000/api/v1/packages/3/review": () =>
+        new Response(JSON.stringify({ detail: "nope" }), { status: 409 }),
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ReviewPage packages={[pkg({ import_state: "needs_review" })]} />
+      </ToastProvider>,
+    );
+    const box = await screen.findByTestId("replace-existing");
+    await user.click(within(box).getByRole("checkbox"));
+    await waitFor(() => expect(within(box).getByRole("checkbox")).not.toBeChecked());
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 
   it("has an empty state", () => {
@@ -222,6 +249,18 @@ describe("Target picker", () => {
           { app: "radarr", id: null, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: false },
         ],
       }),
+      "GET http://localhost:3000/api/v1/targets/radarr/options": () => ({
+        root_folders: [
+          { id: 1, path: "/data/movies" },
+          { id: 2, path: "/data/kids" },
+        ],
+        quality_profiles: [
+          { id: 1, name: "Any" },
+          { id: 4, name: "HD-1080p" },
+        ],
+        languages: [],
+        defaults: { root_folder: "/data/kids", quality_profile: "HD-1080p", language: "Spanish (Latino)" },
+      }),
       "POST http://localhost:3000/api/v1/targets/radarr": () => ({
         added: true,
         item: { app: "radarr", id: 5, title: "Big Buck Bunny", year: 2008, tmdb_id: 10378, in_library: true },
@@ -238,13 +277,23 @@ describe("Target picker", () => {
     await user.click(screen.getByRole("button", { name: "Search library" }));
     expect(await screen.findByText(/Nothing in the library matches/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Look up new" }));
-    await user.click(await screen.findByRole("button", { name: "Add and use" }));
+    await user.click(await screen.findByRole("button", { name: "Add…" }));
+    // The defaults from Settings are preselected; the user can still pick another root folder.
+    const form = await screen.findByTestId("target-add-form");
+    await waitFor(() => expect(within(form).getByLabelText("Root folder")).toHaveValue("/data/kids"));
+    expect(within(form).getByLabelText("Quality profile")).toHaveValue("4");
+    await user.selectOptions(within(form).getByLabelText("Root folder"), "/data/movies");
+    await user.click(within(form).getByRole("button", { name: "Add and use" }));
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(
         expect.objectContaining({ app: "radarr", id: 5, title: "Big Buck Bunny (2008)" }),
       ),
     );
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ tmdb_id: 10378 });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      tmdb_id: 10378,
+      root_folder: "/data/movies",
+      quality_profile: "4",
+    });
   });
 
   it("warns when the picked movie already has a file", () => {
