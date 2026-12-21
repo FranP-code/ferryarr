@@ -353,11 +353,25 @@ class Handler(BaseHTTPRequestHandler):
             STATS.max_active = max(STATS.max_active, STATS.active)
             STATS.active_by_host[host] = STATS.active_by_host.get(host, 0) + 1
             STATS.max_by_host[host] = max(STATS.max_by_host.get(host, 0), STATS.active_by_host[host])
+        released = False
+
+        def release() -> None:
+            nonlocal released
+            with STATS.lock:
+                if not released and STATS.generation == gen:
+                    STATS.active -= 1
+                    STATS.active_by_host[host] -= 1
+                released = True
+
         try:
             pos = start
             t0 = time.monotonic()
             while pos < stop_at:
                 step = min(BLOCK if not rate else max(1024, rate // 10), stop_at - pos)
+                if pos + step >= stop_at:
+                    # Stop counting before the last block goes out: once the client has it, it may open the
+                    # next request before this thread gets to its cleanup, which would look like an overlap.
+                    release()
                 self.wfile.write(content(name, pos, pos + step))
                 pos += step
                 if rate:
@@ -372,10 +386,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
-            with STATS.lock:
-                if STATS.generation == gen:
-                    STATS.active -= 1
-                    STATS.active_by_host[host] -= 1
+            release()
 
 
 class Server(ThreadingHTTPServer):
