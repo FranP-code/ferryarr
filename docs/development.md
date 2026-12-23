@@ -4,17 +4,18 @@
 
 | Path | What |
 |---|---|
-| `src/ferryarr/` | The Python package. `cli.py` (console script `ferryarr serve|selftest`), `app.py` (FastAPI factory, SPA, `URL_BASE`), `config.py` (env settings). |
+| `src/ferryarr/` | The Python package. `cli.py` (console script `ferryarr serve|selftest|backup|restore`), `app.py` (FastAPI factory, SPA, `URL_BASE`), `config.py` (env settings). |
 | `src/ferryarr/engine/` | The asyncio download engine: scheduler, states, retries, resume, pause/resume, disk guard, SSE event bus, settings store. |
 | `src/ferryarr/hosts/` | Host plugins. `base.py` is the interface, `PluginContext` (client, base URL overrides, credentials) and typed errors; `registry.py` the plugin list (order matters: specific hosts, then `ytdlp`, then the generic `http` catch-all); `http.py` the generic HTTP(S) plugin and the shared `stream_download`; one module per host (`mediafire`, `gdrive`, `mega`, `pixeldrain`, `dropbox`, `onedrive`, `gofile`, `onefichier`, `ytdlp`); `netguard.py` the SSRF guard; `filenames.py` Content-Disposition parsing. |
 | `src/ferryarr/archives.py` | Archive set detection (multi-part naming), extraction with 7-Zip (unrar fallback), password loop, nested once, zip-slip guard. The engine runs it once a package's selected files are done. |
 | `src/ferryarr/db/` | SQLAlchemy models and Alembic migrations (run at startup). |
 | `src/ferryarr/api/` | REST API under `/api/v1`, `/api/system`, `/healthz`, SSE at `/api/v1/events`. |
-| `src/ferryarr/arr/` | *arr integration (M3, see `docs/arr-import.md`): `client.py` typed Radarr/Sonarr clients (timeouts, GET retries on 5xx, key never logged, read-only mode for the selftest); `service.py` targets (cached library, lookup, add without search); `naming.py` our own release-name parse (samples/extras, SxxEyy, 1x02, Capitulo N, absolute); `importer.py` scan → review list → ManualImport → confirm → cleanup. `engine/imports.py` runs it from the scheduler. |
+| `src/ferryarr/arr/` | *arr integration (M3, see `docs/arr-import.md`): `client.py` typed Radarr/Sonarr/Lidarr clients (timeouts, GET retries on 5xx, key never logged, read-only mode for the selftest); `service.py` targets (cached library, lookup, add without search); `naming.py` our own release-name parse (samples/extras, SxxEyy, 1x02, Capitulo N, absolute) and Lidarr track matching (tags, then the file name); `importer.py` scan → review list → ManualImport → confirm → cleanup. `engine/imports.py` runs it from the scheduler. |
 | `src/ferryarr/selftest.py` | `ferryarr selftest`. |
+| `src/ferryarr/tools.py`, `logbuffer.py` | Versions of the external tools; the in-memory buffer of recent log records (`GET /api/v1/system/logs`). |
 | `src/ferryarr/auth.py`, `notify.py`, `backup.py` | M5 ops: the auth middleware and login page, Apprise notifications, SQLite backups (`ferryarr backup` / `restore`). See `docs/configuration.md`. |
 | `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI (see "The web UI" below). Playwright suite in `web/e2e/`. |
-| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a stateful fake Radarr/Sonarr built from recorded Radarr 6.4 / Sonarr 4.0 responses (refuses an add that would search, simulates scan, ManualImport, history and files); `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
+| `tests/` | pytest suite. `tests/fakehost/` is a stdlib fake file host used by the tests and the e2e stack, with emulated MediaFire and Google Drive endpoints (`emu_*.py`); `tests/fixtures/<host>/` recorded host responses (trimmed) replayed with `tests/hostfixtures.py`; `tests/fixtures/archives/` the test archives (`make.sh` rebuilds them; also the `test-assets` release); `tests/fakebin/` a fake `megatools`; `tests/fakearr.py` + `tests/fixtures/arr/` a stateful fake Radarr/Sonarr/Lidarr built from recorded Radarr 6.4 / Sonarr 4.0 / Lidarr 3.1 responses (refuses an add that would search, simulates scan, ManualImport, history and files); `tests/fixtures/audio/` tiny tagged FLAC/MP3 for the track matching; `tests/e2e/` the CI e2e stack; `tests/live/sample-links.json` the public samples (`tests/live/host-samples.json` the research's candidate list). |
 
 ## Adding a host plugin
 
@@ -33,10 +34,10 @@ Change `src/ferryarr/db/models.py`, then:
 
 ```sh
 uv run python -c "from alembic import command; from ferryarr.db.session import alembic_config; \
-  command.revision(alembic_config(url='sqlite:////tmp/gen.db'), message='what changed', autogenerate=True, rev_id='0002')"
+  command.revision(alembic_config(url='sqlite:////tmp/gen.db'), message='what changed', autogenerate=True, rev_id='0003')"
 ```
 
-Start from an up-to-date `/tmp/gen.db` (run `command.upgrade(..., 'head')` first), review the generated
+Set `rev_id` to the next number after the newest file in `src/ferryarr/db/migrations/versions/`. Start from an up-to-date `/tmp/gen.db` (run `command.upgrade(..., 'head')` first), review the generated
 file, and keep migrations free of imports from `ferryarr.*`.
 
 ## CI jobs (`.github/workflows/ci.yml`)
