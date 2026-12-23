@@ -12,6 +12,8 @@
 | `src/ferryarr/api/` | REST API under `/api/v1`, `/api/system`, `/healthz`, SSE at `/api/v1/events`. |
 | `src/ferryarr/arr/` | *arr integration (M3, see `docs/arr-import.md`): `client.py` typed Radarr/Sonarr/Lidarr clients (timeouts, GET retries on 5xx, key never logged, read-only mode for the selftest); `service.py` targets (cached library, lookup, add without search); `naming.py` our own release-name parse (samples/extras, SxxEyy, 1x02, Capitulo N, absolute) and Lidarr track matching (tags, then the file name); `importer.py` scan → review list → ManualImport → confirm → cleanup. `engine/imports.py` runs it from the scheduler. |
 | `src/ferryarr/selftest.py` | `ferryarr selftest`. |
+| `src/ferryarr/linkgrabber.py`, `pathmap.py` | Pull URLs out of pasted text; `FERRYARR_ARR_PATH_MAP` path translation for the import. |
+| `src/ferryarr/system.py`, `buildinfo.py` | `GET /api/system`; build metadata baked into the image. |
 | `src/ferryarr/tools.py`, `logbuffer.py` | Versions of the external tools; the in-memory buffer of recent log records (`GET /api/v1/system/logs`). |
 | `src/ferryarr/auth.py`, `notify.py`, `backup.py` | M5 ops: the auth middleware and login page, Apprise notifications, SQLite backups (`ferryarr backup` / `restore`). See `docs/configuration.md`. |
 | `web/` | React 19 + TypeScript + Vite + Tailwind 4 UI (see "The web UI" below). Playwright suite in `web/e2e/`. |
@@ -62,7 +64,7 @@ The e2e needs `ffmpeg` on the machine running `run.sh` (it generates the test vi
 host, set `DOCKER_CONTEXT`, `E2E_HOST` (where its ports are reachable), `E2E_BIND=0.0.0.0`, and `E2E_STATE_DIR`
 (with `config`, `radarr`, `sonarr`, `lidarr` and `data/{movies,tv,music,downloads/ferryarr}` inside, mode 0777) /
 `E2E_FAKEHOST_DIR` / `E2E_ASSETS_DIR` (`tests/fixtures/archives` plus the output of `tests/e2e/make-media.sh`) to
-directories that exist on that host. `RADARR_E2E_PORT` / `SONARR_E2E_PORT` / `LIDARR_E2E_PORT` (default 28686) move the *arr ports; `OPS_PORT` (default 28585) the auth/backup check's container. `make-music.sh` needs ffmpeg with `flac` and `libmp3lame`. Lidarr's key is generated per run like the others (`E2E_LIDARR_API_KEY`).
+directories that exist on that host. `RADARR_E2E_PORT` / `SONARR_E2E_PORT` / `LIDARR_E2E_PORT` (default 27878 / 28989 / 28686) move the *arr ports; `OPS_PORT` (default 28585) the auth/backup check's container. `make-music.sh` needs ffmpeg with `flac` and `libmp3lame`. Lidarr's key is generated per run like the others (`E2E_LIDARR_API_KEY`).
 
 ## The live check
 
