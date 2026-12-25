@@ -11,6 +11,12 @@ breaking changes; they are called out below.
 
 - Updated yt-dlp from 2026.12.6 to 2026.12.12.
 
+### Fixed
+
+- Two backups at the same moment (the daily one at server start and `ferryarr backup` or the API) no longer
+  break each other: they take turns, and both leave a whole file. A backup that fails or is killed no longer
+  leaves its temporary file behind for good.
+
 ## [0.5.0] - 2026-12-11
 
 Milestone M5: ops, Lidarr and release polish.

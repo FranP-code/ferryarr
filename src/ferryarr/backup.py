@@ -3,6 +3,9 @@
 - Backups use SQLite's online backup API, so they are consistent while the server writes (WAL mode).
 - Files are ``<backups dir>/ferryarr-<YYYY-MM-DD>.db`` (UTC date). The newest ``keep`` are kept; a manual
   backup on a day that already has one replaces it.
+- Backups take turns (a lock next to the database), so the daily one and a manual one can't write the same
+  file. Each is written to ``<name>.tmp`` and renamed when whole. A failed one removes its ``.tmp``; the next
+  backup removes what a killed one left.
 - The server holds an exclusive lock on ``<config dir>/ferryarr.lock`` while it runs. ``restore`` takes the
   same lock without waiting and refuses when it can't: restoring under a running server would corrupt it.
 - Before a restore, the current database is copied to ``ferryarr-pre-restore-<timestamp>.db`` in the
@@ -15,6 +18,7 @@ import asyncio
 import contextlib
 import fcntl
 import logging
+import os
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -73,23 +77,46 @@ def backup(db_path: Path, dest_dir: Path, *, keep: int = 7, now: datetime | None
     if not db_path.exists():
         raise BackupError(f"no database at {db_path}")
     dest_dir.mkdir(parents=True, exist_ok=True)
-    final = dest_dir / backup_name(now or datetime.now(UTC))
-    tmp = final.with_name(final.name + ".tmp")
-    tmp.unlink(missing_ok=True)
-    src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
-    try:
-        dst = sqlite3.connect(tmp)
+    with _backup_lock(db_path):
+        _remove_partial(dest_dir)  # left by a killed backup: nothing else is writing while we hold the lock
+        final = dest_dir / backup_name(now or datetime.now(UTC))
+        tmp = final.with_name(final.name + ".tmp")
         try:
-            src.backup(dst)
-            dst.execute("PRAGMA journal_mode=DELETE")  # a self-contained file, no -wal next to it
+            src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
+            try:
+                dst = sqlite3.connect(tmp)
+                try:
+                    src.backup(dst)
+                    dst.execute("PRAGMA journal_mode=DELETE")  # a self-contained file, no -wal next to it
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+            tmp.replace(final)
         finally:
-            dst.close()
-    finally:
-        src.close()
-    tmp.replace(final)
-    prune(dest_dir, keep)
+            _remove_partial(dest_dir)
+        prune(dest_dir, keep)
     log.info("database backed up to %s", final)
     return final
+
+
+@contextlib.contextmanager
+def _backup_lock(db_path: Path) -> Iterator[None]:
+    """One backup of ``db_path`` at a time, across threads and processes. Waits for its turn."""
+    # Next to the database, which is on a local disk (the backups dir may be a network share). Opened
+    # read-only, so a lock file that another user created (``docker exec -u root``) can still be locked.
+    fd = os.open(db_path.with_name(db_path.name + ".backup-lock"), os.O_RDONLY | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # releases the lock
+
+
+def _remove_partial(dest_dir: Path) -> None:
+    """Delete unfinished backups (``.tmp``) and SQLite's journal files for them."""
+    for p in dest_dir.glob("ferryarr-*.db.tmp*"):
+        p.unlink(missing_ok=True)
 
 
 def prune(dest_dir: Path, keep: int) -> list[Path]:
