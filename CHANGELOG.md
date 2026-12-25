@@ -7,6 +7,10 @@ breaking changes; they are called out below.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated yt-dlp from 2026.12.6 to 2026.12.12.
+
 ## [0.5.0] - 2026-12-11
 
 Milestone M5: ops, Lidarr and release polish.
