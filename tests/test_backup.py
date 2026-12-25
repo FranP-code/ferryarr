@@ -4,7 +4,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -102,6 +108,145 @@ def test_keeps_seven(tmp_path: Path) -> None:
     backup.backup(db, dest, keep=7, now=start + timedelta(days=10))
     assert len(backup.list_backups(dest)) == 7
     assert (dest / "notes.txt").exists() and (dest / "ferryarr-pre-restore-20260101-000000.db").exists()
+
+
+NOON = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+# A backup in its own process. With "hold" it stops after the copy, before the file gets its final name,
+# until <dir>/go exists (or it is killed).
+_BACKUP_SCRIPT = """
+import sys, time
+from datetime import datetime
+from pathlib import Path
+from ferryarr import backup
+
+root, day, role = Path(sys.argv[1]), datetime.fromisoformat(sys.argv[2]), sys.argv[3]
+if role == "hold":
+    rename = Path.replace
+    def held(self, target):
+        (root / "held").touch()
+        while not (root / "go").exists():
+            time.sleep(0.01)
+        return rename(self, target)
+    Path.replace = held
+(root / (role + "-started")).touch()
+backup.backup(root / "ferryarr.db", root / "backups", now=day)
+"""
+
+
+def _database(root: Path) -> Path:
+    db = root / "ferryarr.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE t (x)")
+    con.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(100)])
+    con.commit()
+    con.close()
+    return db
+
+
+def _assert_whole(path: Path) -> None:
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert con.execute("SELECT count(*) FROM t").fetchone() == (100,)
+    finally:
+        con.close()
+
+
+def _spawn(root: Path, role: str) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [sys.executable, "-c", _BACKUP_SCRIPT, str(root), NOON.isoformat(), role],
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _wait_for_file(path: Path) -> None:
+    deadline = time.monotonic() + 20
+    while not path.exists():
+        assert time.monotonic() < deadline, f"timed out waiting for {path.name}"
+        time.sleep(0.01)
+
+
+def test_two_backups_at_the_same_moment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db, dest = _database(tmp_path), tmp_path / "backups"
+    held, go = threading.Event(), threading.Event()
+    rename = Path.replace
+
+    def hold_the_first(self: Path, target: Path) -> Path:
+        if not held.is_set():
+            held.set()
+            assert go.wait(20)
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "replace", hold_the_first)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(backup.backup, db, dest, now=NOON)
+        assert held.wait(20)
+        second = pool.submit(backup.backup, db, dest, now=NOON)
+        wait([second], timeout=1)  # the second gets its chance while the first is halfway
+        go.set()
+        paths = {first.result(20), second.result(20)}
+    assert paths == {dest / "ferryarr-2026-01-01.db"}
+    _assert_whole(dest / "ferryarr-2026-01-01.db")
+    assert [p.name for p in dest.iterdir()] == ["ferryarr-2026-01-01.db"]
+
+
+def test_two_processes_back_up_at_the_same_moment(tmp_path: Path) -> None:
+    _database(tmp_path)
+    procs = [_spawn(tmp_path, "hold")]
+    try:
+        _wait_for_file(tmp_path / "held")
+        procs.append(_spawn(tmp_path, "other"))
+        _wait_for_file(tmp_path / "other-started")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            procs[1].wait(timeout=1)  # the second gets its chance while the first is halfway
+        (tmp_path / "go").touch()
+        for proc in procs:
+            _, err = proc.communicate(timeout=20)
+            assert proc.returncode == 0, err
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+    dest = tmp_path / "backups"
+    _assert_whole(dest / "ferryarr-2026-01-01.db")
+    assert [p.name for p in dest.iterdir()] == ["ferryarr-2026-01-01.db"]
+
+
+def test_failed_backup_leaves_nothing_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db, dest = _database(tmp_path), tmp_path / "backups"
+    good = backup.backup(db, dest, now=NOON)
+    before = good.read_bytes()
+
+    def full_disk(self: Path, target: Path) -> Path:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(Path, "replace", full_disk)
+    for day in (NOON, NOON + timedelta(days=1)):
+        with pytest.raises(OSError, match="no space"):
+            backup.backup(db, dest, now=day)
+    assert [p.name for p in dest.iterdir()] == [good.name]
+    assert good.read_bytes() == before
+
+
+def test_killed_backup_is_not_listed_and_is_cleaned_up(tmp_path: Path) -> None:
+    db, dest = _database(tmp_path), tmp_path / "backups"
+    proc = _spawn(tmp_path, "hold")
+    try:
+        _wait_for_file(tmp_path / "held")
+    finally:
+        proc.kill()
+        proc.communicate()
+    assert backup.list_backups(dest) == []
+    (leftover,) = dest.iterdir()
+    # SQLite's own files, as left by a kill in the middle of the copy
+    for suffix in ("-journal", "-wal", "-shm"):
+        Path(f"{leftover}{suffix}").write_bytes(b"x")
+    # the next day's backup isn't blocked by the dead one, and removes what it left
+    out = backup.backup(db, dest, now=NOON + timedelta(days=1))
+    _assert_whole(out)
+    assert [p.name for p in dest.iterdir()] == [out.name]
 
 
 def test_backup_is_self_contained(tmp_path: Path) -> None:
